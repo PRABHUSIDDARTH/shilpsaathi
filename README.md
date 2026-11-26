@@ -67,7 +67,7 @@ Multimodal LLM with schema-constrained outputs, Indic speech-to-text and text-to
 
 ## Run locally
 
-Current stage (M0): a Telegram bot that echoes text and stores photos and voice notes with their sha256 hashes. Send photos normally (Telegram compresses them). You can also send a JPEG, PNG, WebP or HEIC image as a file (up to 20 MB) to keep the original. Needs [uv](https://docs.astral.sh/uv/).
+Current stage (M1): the approval gate, run on one made-up listing with no AI. The bot sends the listing with Approve and Reject buttons, and an approved listing appears at `/p/{id}`. The bot also still echoes text and stores photos and voice notes with their sha256 hashes. Send photos normally (Telegram compresses them). You can also send a JPEG, PNG, WebP or HEIC image as a file (up to 20 MB) to keep the original. There is no Edit button yet (M2); edits are handled and tested in the gate code only. Needs [uv](https://docs.astral.sh/uv/).
 
 1. Create a `.env` file using the variable names in [.env.example](./.env.example). Set `TELEGRAM_BOT_TOKEN` (from @BotFather).
 2. Start the bot:
@@ -75,10 +75,32 @@ Current stage (M0): a Telegram bot that echoes text and stores photos and voice 
    uv run python -m shilpsaathi.channel.telegram_bot
    ```
 3. Message the bot. It replies with your Telegram user ID. Add that ID to `ARTISAN_TELEGRAM_IDS` and restart.
+4. In a second terminal, start the listing pages (they do not need the bot token):
+   ```
+   uv run python -m shilpsaathi.web.app
+   ```
+5. Send `/demo` to the bot and tap **Approve**. Open the link it sends. The default link works only on the computer running the web server.
 
-Files are saved to `var/media/` (git-ignored). Use test personas only.
+Files are saved to `var/media/` and the gate database to `var/shilpsaathi.db` (both git-ignored). Use test personas only. To try expiry, set `APPROVAL_TTL_MINUTES=1`, restart the bot, send `/demo` and wait over a minute before tapping.
 
 Run the tests with `uv run pytest`.
+
+## The approval gate: what it guarantees and what it does not
+
+The gate is in [`shilpsaathi/gate/`](./shilpsaathi/gate/). Within the application:
+
+- A listing is published only with an Approved record from the artisan who owns it, for that exact version and content. SQL triggers check this again, so an insert straight into the published table is refused without such a record.
+- The public page shows the content stored in the approval record.
+- Any edit creates a new version that needs its own approval. Until then the page keeps showing the last approved version.
+- An expired request cannot be approved, and approval records cannot be updated, deleted or replaced.
+
+**Limit: write access to the database file defeats the gate.** The triggers stop application bugs and direct publishing without approval. They cannot stop a person or program that can write to `var/shilpsaathi.db`. It can remove the triggers and change any row. Even with the triggers in place, it can add rows that look like a real approval and then publish, because the database cannot tell whether a tap really came from Telegram. Approval records are not cryptographically signed and the audit log is not tamper-evident, so a forgery made this way may be impossible to detect afterwards. The database also does not recompute content hashes; only the application does. This prototype relies on the file permissions of the machine it runs on. A real deployment would need a database that restricts who can write, and tamper-evident or signed records.
+
+Other limits:
+
+- The gate trusts the user ID that Telegram reports. Anyone who can use the artisan's Telegram account can approve.
+- The check step before approval passes every listing. The Faithfulness Guard is not built yet (M3).
+- The demo listing and its price are made up. The price is not based on any market data.
 
 ## Demo
 
