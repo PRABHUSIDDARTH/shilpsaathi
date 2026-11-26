@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ listing.title }} by {{ listing.maker_name }}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; line-height: 1.5; }
+    .story { white-space: pre-wrap; }
+    .demo { border: 1px solid; padding: .5rem .75rem; font-size: .9rem; }
+    h1, h2, p { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <p class="demo">Demo data: this is not a real listing, maker or price.</p>
+  <h1>{{ listing.maker_name }}</h1>
+  <h2>{{ listing.title }}</h2>
+  <p class="story">{{ listing.story }}</p>
+  <p>Price: ₹{{ listing.price_low_inr }} to ₹{{ listing.price_high_inr }}</p>
+</body>
+</html>
