@@ -1,4 +1,4 @@
-"""Telegram adapter. M0: echo text, store media and confirm its hash.
+"""Telegram adapter: echoes text, stores media, and puts listings to the approval gate.
 
 Normal photos (compressed by Telegram) are the default. Images sent as files are
 also accepted and stored byte for byte.
@@ -14,18 +14,45 @@ from pathlib import Path
 from typing import TextIO
 
 from dotenv import load_dotenv
-from telegram import Message, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
 from telegram.error import InvalidToken
-from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import (
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
 from telegram.request import BaseRequest
 
 from shilpsaathi.config import Config, ConfigError, load_config
+from shilpsaathi.gate.content import ListingContent
+from shilpsaathi.gate.db import open_database
+from shilpsaathi.gate.service import Gate, Outcome, Refusal
 from shilpsaathi.media import StoredMedia, image_extension, store_media
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SEND_GUIDE = "Send a photo or a voice note."
 # The Bot API will not let a bot download a larger file.
 MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
+
+# M1 stands in for the AI steps with one made-up listing. The price is not based on any data.
+DEMO_LISTING = ListingContent(
+    maker_name="Demo Artisan (test persona)",
+    title="Palm-leaf basket (demo listing)",
+    story="This is made-up demo text. I weave these baskets at home from palm leaf.",
+    price_low_inr=400,
+    price_high_inr=550,
+)
+REFUSALS = {
+    Refusal.UNKNOWN_BUTTON: "I don't recognise that button. Nothing changed.",
+    Refusal.NOT_OWNER: "Only the artisan who owns this listing can decide. Nothing changed.",
+    Refusal.SUPERSEDED: "This listing has changed since that message. Nothing changed.",
+    Refusal.ALREADY_DECIDED: "You already decided on this listing. Nothing changed.",
+    Refusal.NOT_PENDING: "This listing is not waiting for a decision. Nothing changed.",
+    Refusal.EXPIRED: "This request has expired, so it can't be approved.",
+}
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +76,22 @@ def configure_logging(token: str, stream: TextIO | None = None) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
-def build_application(config: Config, request: BaseRequest | None = None) -> Application:
+def _read_back(listing: ListingContent, minutes: float) -> str:
+    """Every published field, so the artisan sees exactly what they are approving."""
+    return (
+        "Demo listing. Nothing is public until you tap Approve.\n\n"
+        f"Maker: {listing.maker_name}\n"
+        f"Title: {listing.title}\n"
+        f"Story: {listing.story}\n"
+        f"Price in rupees: {listing.price_low_inr} to {listing.price_high_inr}\n\n"
+        f"This request expires in {minutes:g} minutes."
+    )
+
+
+def build_application(
+    config: Config, request: BaseRequest | None = None, gate: Gate | None = None
+) -> Application:
+    """Without a gate, the bot has no /demo command and no approval buttons."""
     builder = Application.builder().token(config.telegram_bot_token)
     if request is not None:
         builder = builder.request(request).get_updates_request(request)
@@ -106,18 +148,68 @@ def build_application(config: Config, request: BaseRequest | None = None) -> App
             return
         await confirm(update.message, store_media(config.media_dir, data, ext), "Original image")
 
+    async def demo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        version = gate.draft(update.effective_user.id, DEMO_LISTING)
+        gate.check(version.version_id)
+        buttons = gate.send_for_approval(version.version_id)
+        keyboard = InlineKeyboardMarkup(
+            [[
+                InlineKeyboardButton("Approve", callback_data=buttons.approve),
+                InlineKeyboardButton("Reject", callback_data=buttons.reject),
+            ]]
+        )
+        await update.message.reply_text(
+            _read_back(DEMO_LISTING, config.approval_ttl_minutes), reply_markup=keyboard
+        )
+
+    # The buttons stay in the chat after a decision. The gate decides what a later tap does.
+    async def tap(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        user_id = query.from_user.id
+        # Message filters do not apply to button taps, so access is checked here.
+        private = query.message is not None and query.message.chat.type == "private"
+        if user_id not in config.artisan_ids or not private or query.data is None:
+            await query.answer("This bot is private. Nothing changed.", show_alert=True)
+            return
+
+        result = gate.tap(query.data, user_id)
+        if result.outcome == Outcome.REFUSED:
+            await query.answer(REFUSALS[result.refusal], show_alert=True)
+        elif result.outcome == Outcome.REJECTED:
+            await query.answer("Rejected")
+            await context.bot.send_message(user_id, "Rejected. Nothing was published.")
+        else:
+            # Safe to repeat, so a second tap also finishes an interrupted publish.
+            listing_id = gate.commit(result.version_id, result.approval_id)
+            repeat = result.outcome == Outcome.ALREADY_APPROVED
+            headline = "Already approved" if repeat else "Approved"
+            await query.answer(headline)
+            await context.bot.send_message(
+                user_id,
+                f"{headline}. Your listing is published:\n"
+                f"{config.public_base_url}/p/{listing_id}",
+            )
+
     async def unsupported(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text(f"I can't use that yet. {SEND_GUIDE}")
 
     async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
         log.error("failed to handle an update", exc_info=context.error)
-        if isinstance(update, Update) and update.effective_message:
+        if isinstance(update, Update) and update.callback_query:
+            await context.bot.send_message(
+                update.effective_user.id,
+                "Something went wrong and I could not confirm that. Please tap the button again.",
+            )
+        elif isinstance(update, Update) and update.effective_message:
             await update.effective_message.reply_text(
                 "Something went wrong and I could not confirm that. Please send it again."
             )
 
     # Order matters: within a group only the first matching handler runs.
     app.add_handler(CommandHandler("start", start, filters=allowed))
+    if gate is not None:
+        app.add_handler(CommandHandler("demo", demo, filters=allowed))
+        app.add_handler(CallbackQueryHandler(tap))
     app.add_handler(MessageHandler(allowed & filters.PHOTO, photo))
     app.add_handler(MessageHandler(allowed & filters.VOICE, voice))
     app.add_handler(MessageHandler(allowed & filters.Document.IMAGE, image_file))
@@ -130,7 +222,7 @@ def build_application(config: Config, request: BaseRequest | None = None) -> App
 
 def run(app: Application) -> None:
     try:
-        app.run_polling(allowed_updates=[Update.MESSAGE])
+        app.run_polling(allowed_updates=[Update.MESSAGE, Update.CALLBACK_QUERY])
     except InvalidToken:
         # The library's own message includes the token, so it is dropped here.
         raise SystemExit("Telegram rejected TELEGRAM_BOT_TOKEN. Check it in .env.") from None
@@ -146,11 +238,16 @@ def main() -> None:
         config = load_config(os.environ)
     except ConfigError as error:
         raise SystemExit(str(error)) from None
-    config = replace(config, media_dir=PROJECT_ROOT / config.media_dir)
+    config = replace(
+        config,
+        media_dir=PROJECT_ROOT / config.media_dir,
+        db_path=PROJECT_ROOT / config.db_path,
+    )
     configure_logging(config.telegram_bot_token)
     if not config.artisan_ids:
         log.warning("ARTISAN_TELEGRAM_IDS is empty: nothing will be stored")
-    run(build_application(config))
+    gate = Gate(open_database(config.db_path), ttl_seconds=config.approval_ttl_minutes * 60)
+    run(build_application(config, gate=gate))
 
 
 if __name__ == "__main__":

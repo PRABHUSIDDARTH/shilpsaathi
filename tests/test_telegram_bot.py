@@ -24,6 +24,8 @@ class FakeTelegram(BaseRequest):
         self.fail_downloads = fail_downloads
         self.reject_token = reject_token
         self.sent = []
+        self.messages = []  # full sendMessage parameters
+        self.answers = []  # answerCallbackQuery parameters
         self.calls = []
 
     @property
@@ -55,7 +57,11 @@ class FakeTelegram(BaseRequest):
             result = {"file_id": file_id, "file_unique_id": file_id, "file_path": file_id}
         elif api_method == "sendMessage":
             self.sent.append(params["text"])
+            self.messages.append(params)
             result = {"message_id": 2, "date": 0, "chat": {"id": 1, "type": "private"}}
+        elif api_method == "answerCallbackQuery":
+            self.answers.append(params)
+            result = True
         else:
             raise AssertionError(f"unexpected API call {api_method}")
         return 200, json.dumps({"ok": True, "result": result}).encode()
