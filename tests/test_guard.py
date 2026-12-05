@@ -77,6 +77,46 @@ def test_blocked_terms_cannot_hide_behind_spelling(term):
     assert any("blocked term" in finding for finding in report.findings)
 
 
+@pytest.mark.parametrize("term", [
+    "natural dyes", "organically", "certification", "certificated", "authenticity",
+    "heritages", "bestselling", "royally", "handloom-marked", "dyed naturally",
+    "naturally dyed", "Silk-Marked", "பாரம்பரியமான", "பாரம்பரியம்", "பழமையானது",
+    "இயற்கைச் சாயங்கள்", "சான்றளிக்கப்பட்டது",
+])
+def test_inflected_blocked_terms_are_rejected(term):
+    text = f"I make {term} baskets."
+    report = check_listing(listing(Claim(text, ARTISAN_STATED, "I make")), Evidence("I make baskets"))
+    assert any("blocked term" in finding for finding in report.findings), term
+
+
+@pytest.mark.parametrize("word", [
+    "ginger", "gift", "girl", "giant", "bestow", "Gita", "dyer", "naturalist",
+    "அரசு",  # government, not "royal"
+])
+def test_innocent_words_are_not_blocked(word):
+    text = f"I make {word} baskets."
+    claim = Claim(text, ARTISAN_STATED, f"I make {word} baskets")
+    report = check_listing(listing(claim, title="Basket"), Evidence(text))
+    assert report.passed, report.findings
+
+
+def test_a_blocked_finding_names_the_listed_term():
+    claim = Claim("It is royally made.", ARTISAN_STATED, "royally made")
+    report = check_listing(listing(claim), Evidence("It is royally made."))
+    assert report.findings == ("story contains blocked term: royal",
+                               "claim 1 contains blocked term: royal")
+
+
+@pytest.mark.parametrize(("quote", "message"), [
+    ("It", "claim 1 evidence is shorter than 3 characters"),
+    ("blue basket", "claim 1 evidence is not a quote from the transcript"),
+])
+def test_the_evidence_finding_says_what_is_wrong(quote, message):
+    report = check_listing(listing(Claim("It is red.", ARTISAN_STATED, quote)),
+                           Evidence("It is red."))
+    assert report.findings == (message,)
+
+
 def test_blocked_term_folding_keeps_whole_words():
     claim = Claim("I use ginger dye.", ARTISAN_STATED, "ginger dye")
     assert check_listing(listing(claim), Evidence("I use ginger dye")).passed

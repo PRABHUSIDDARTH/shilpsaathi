@@ -46,15 +46,44 @@ def _term_form(text: str) -> str:
     return _normalize(_INITIAL.sub(r"\1", text))
 
 
+def _word_character(char: str) -> bool:
+    return char.isalnum() or char == "_" or unicodedata.category(char).startswith("M")
+
+
+# Endings an English blocked word may take: heritages, royally, organically, dyed, marked.
+_SUFFIXES = ("", "s", "es", "d", "ed", "ing", "ly", "ally", "ity")
+
+
+def _term(line: str) -> tuple[str, tuple[tuple[str, bool], ...]]:
+    """A blocked term: its name and its words. A word ending in * takes any ending (Tamil)."""
+    words = [(word.rstrip("*"), word.endswith("*")) for word in _term_form(line).split()]
+    return " ".join(stem for stem, _ in words), tuple(words)
+
+
 _BLOCKED_TERMS = tuple(
-    _term_form(term)
-    for term in Path(__file__).with_name("blocked_terms.txt").read_text(encoding="utf-8").splitlines()
-    if term.strip()
+    _term(line)
+    for line in Path(__file__).with_name("blocked_terms.txt").read_text(encoding="utf-8").splitlines()
+    if line.strip()
 )
 
 
-def _word_character(char: str) -> bool:
-    return char.isalnum() or char == "_" or unicodedata.category(char).startswith("M")
+def _words(text: str) -> list[str]:
+    return "".join(char if _word_character(char) else " " for char in text).split()
+
+
+def _word_matches(word: str, stem: str, any_ending: bool) -> bool:
+    if any_ending:
+        return word.startswith(stem)
+    if stem.isascii() and len(stem) > 2:  # short words such as GI only match whole
+        return any(word == stem + ending for ending in _SUFFIXES)
+    return word == stem
+
+
+def _contains_term(words: list[str], term: tuple[tuple[str, bool], ...]) -> bool:
+    return any(
+        all(_word_matches(word, stem, star) for word, (stem, star) in zip(words[i:], term))
+        for i in range(len(words) - len(term) + 1)
+    )
 
 
 def _contains_words(text: str, phrase: str) -> bool:
@@ -97,8 +126,10 @@ def check_listing(content: ListingContent, evidence: Evidence) -> Report:
         claims.add(_sentence_text(claim.text))
         quote = _normalize(claim.evidence)
         if claim.source == ARTISAN_STATED:
-            if len(quote) < 3 or not _contains_words(transcript, quote):
-                findings.append(f"{field} evidence must be a transcript quote of at least 3 characters")
+            if len(quote) < 3:
+                findings.append(f"{field} evidence is shorter than 3 characters")
+            elif not _contains_words(transcript, quote):
+                findings.append(f"{field} evidence is not a quote from the transcript")
         elif not quote or quote not in attributes:
             findings.append(f"{field} evidence must equal a confirmed attribute")
         for number in _missing_numbers(claim.text, quote):
@@ -110,10 +141,10 @@ def check_listing(content: ListingContent, evidence: Evidence) -> Report:
             findings.append(f"story sentence {index} does not match a claim")
 
     for field, text in fields:
-        normalized = _term_form(text)
-        for term in _BLOCKED_TERMS:
-            if _contains_words(normalized, term):
-                findings.append(f"{field} contains blocked term: {term}")
+        words = _words(_term_form(text))
+        for name, term in _BLOCKED_TERMS:
+            if _contains_term(words, term):
+                findings.append(f"{field} contains blocked term: {name}")
     for number in _missing_numbers(content.title, transcript):
         findings.append(f"title number {number} is missing from the transcript")
 
