@@ -25,7 +25,9 @@ def write_comps(tmp_path, rows):
     with path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=COLUMNS.split(","))
         writer.writeheader()
-        writer.writerows(ROW | row for row in rows)
+        # Each row gets its own listing URL unless the test sets one.
+        writer.writerows(ROW | {"source_url": f"{ROW['source_url']}/{n}"} | row
+                         for n, row in enumerate(rows))
     return path
 
 
@@ -78,7 +80,7 @@ def test_small_sample_matches_inclusive_bounds_and_ranks_citations(tmp_path):
     assert result.below_cost is False
     assert [c.price_inr for c in result.citations] == [101, 120, 80]
     assert result.citations[0] == CompCitation(
-        101, ROW["source_url"], ROW["observed_at"], ROW["archived_url"]
+        101, f"{ROW['source_url']}/2", ROW["observed_at"], ROW["archived_url"]
     )
 
 
@@ -104,6 +106,32 @@ def test_citations_rank_iso_timestamps_by_instant(tmp_path):
     ]
     comps = load_comps(write_comps(tmp_path, rows)).comps
     assert [c.price_inr for c in quote(comps, "Basketry", "Palm", 10.1, 99).citations] == [102, 101]
+
+
+def test_craft_and_material_match_ignoring_hyphens_punctuation_and_spaces(tmp_path):
+    rows = [{"craft": "Palm-leaf  basketry", "material": "Palm, leaf"}]
+    comps = load_comps(write_comps(tmp_path, rows)).comps
+
+    for craft, material in [("palm leaf basketry", "palm leaf"), ("PALM LEAF-BASKETRY", "palm-leaf"),
+                            (" palm  leaf basketry. ", "palm leaf")]:
+        assert quote(comps, craft, material, 10.1, 99).matched == 1
+    assert quote(comps, "palmleaf basketry", "palm leaf", 10.1, 99).matched == 0
+
+
+def test_tamil_craft_names_keep_their_vowel_signs(tmp_path):
+    comps = load_comps(write_comps(tmp_path, [{"craft": "கூடை", "material": "பனை ஓலை"}])).comps
+
+    assert quote(comps, "கூடை", "பனை-ஓலை", 10.1, 99).matched == 1
+    assert quote(comps, "கூட", "பனை ஓலை", 10.1, 99).matched == 0
+
+
+def test_a_repeated_source_url_is_refused(tmp_path):
+    same = {"source_url": "https://example.com/item/7"}
+    result = load_comps(write_comps(tmp_path, [same, {}, same]))
+
+    assert len(result.comps) == 2 and len(result.refused) == 1
+    assert result.refused[0].row_number == 4
+    assert "source_url" in result.refused[0].reason and "row 2" in result.refused[0].reason
 
 
 def test_pricing_cli_reports_rows_and_status(tmp_path):

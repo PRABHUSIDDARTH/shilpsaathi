@@ -2,6 +2,7 @@
 
 import csv
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -72,6 +73,16 @@ def _http_url(value: str) -> bool:
         return False
 
 
+def _match_form(text: str) -> str:
+    """Case, hyphens, punctuation and extra spaces do not matter. Vowel signs (marks) stay."""
+    text = unicodedata.normalize("NFKC", text).casefold()
+    kept = "".join(
+        char if char.isalnum() or unicodedata.category(char).startswith("M") else " "
+        for char in text
+    )
+    return " ".join(kept.split())
+
+
 def _parse_comp(row: dict[str, str]) -> Comp:
     for field in _REQUIRED:
         if not row[field]:
@@ -105,6 +116,7 @@ def load_comps(path: str | Path) -> LoadResult:
     """Read comparable rows and report refusals with their starting line numbers."""
     comps = []
     refused = []
+    seen = {}  # source_url -> row number of the accepted row
     with Path(path).open(encoding="utf-8-sig", newline="") as file:
         reader = csv.reader(file, strict=True)
         try:
@@ -129,9 +141,16 @@ def load_comps(path: str | Path) -> LoadResult:
                 refused.append(RefusedRow(row_number, "wrong number of columns"))
                 continue
             try:
-                comps.append(_parse_comp(dict(zip(header, (value.strip() for value in values)))))
+                comp = _parse_comp(dict(zip(header, (value.strip() for value in values))))
             except ValueError as error:
                 refused.append(RefusedRow(row_number, str(error)))
+                continue
+            if comp.source_url in seen:
+                refused.append(RefusedRow(
+                    row_number, f"source_url repeats row {seen[comp.source_url]}"))
+                continue
+            seen[comp.source_url] = row_number
+            comps.append(comp)
     return LoadResult(tuple(comps), tuple(refused))
 
 
@@ -160,12 +179,12 @@ def quote(
     comps: Iterable[Comp], craft: str, material: str, size_cm: float,
     floor_inr: int, min_margin: float = 0.15,
 ) -> Quote:
-    craft, material = craft.casefold(), material.casefold()
+    craft, material = _match_form(craft), _match_form(material)
     target_size = Fraction(str(size_cm))
     tolerance = target_size / 5
     matches = []
     for comp in comps:
-        if comp.craft.casefold() == craft and comp.material.casefold() == material:
+        if _match_form(comp.craft) == craft and _match_form(comp.material) == material:
             distance = abs(Fraction(comp.size_cm) - target_size)
             if distance <= tolerance:
                 matches.append((distance, comp))
