@@ -2,8 +2,11 @@
 
 import csv
 from dataclasses import replace
+from io import BytesIO
 
 import pytest
+from PIL import Image
+from PIL.ExifTags import Base, GPS
 
 from shilpsaathi.agents import Draft, ModelError
 from shilpsaathi.gate.service import State
@@ -69,9 +72,16 @@ def comps_file(tmp_path, rows=0):
     return path
 
 
+def synthetic_jpeg(size=(64, 48), colour="brown", exif=None):
+    """A JPEG made here, not a real photo."""
+    output = BytesIO()
+    Image.new("RGB", size, colour).save(output, "JPEG", exif=exif or Image.Exif())
+    return output.getvalue()
+
+
 def make_intake(tmp_path, model, rows=0):
     photo = tmp_path / f"{SHA}.jpg"
-    photo.write_bytes(b"synthetic-jpeg")
+    photo.write_bytes(synthetic_jpeg())
     intake = Intake(model, comps_file(tmp_path, rows), labour_rate_inr=60, overhead_inr=0)
     intake.add_photo(ARTISAN, SHA, photo)
     return intake
@@ -92,7 +102,8 @@ def test_a_complete_voice_note_becomes_a_checked_listing_waiting_for_approval(tm
         480, 480, "low")
     assert reply.evidence.transcript == TRANSCRIPT
     assert reply.evidence.confirmed_attributes == ("round", "brown")
-    assert ("observe", [(b"synthetic-jpeg", "image/jpeg")]) in model.calls
+    [(sent, mime)] = next(call[1] for call in model.calls if call[0] == "observe")
+    assert mime == "image/jpeg" and Image.open(BytesIO(sent)).size == (64, 48)
 
     gate = make_gate()
     submitted = intake.submit(gate, ARTISAN, reply)
@@ -212,6 +223,42 @@ def test_edit_appends_to_the_transcript_and_makes_a_new_version(tmp_path):
     assert gate.state(first.version.version_id) == State.EDITED
     assert gate.state(second.version.version_id) == State.PENDING
     assert reply.content.photos == (SHA,)
+
+
+def test_the_model_gets_a_small_metadata_free_jpeg_and_the_original_is_kept(tmp_path):
+    exif = Image.Exif()
+    exif[Base.Make] = "Synthetic camera"
+    exif[Base.GPSInfo] = {GPS.GPSLatitudeRef: "N", GPS.GPSLatitude: (12, 10, 0)}
+    big = BytesIO()
+    Image.new("RGBA", (4000, 3000), (0, 0, 0, 0)).save(big, "PNG", exif=exif)
+    original = tmp_path / f"{'b' * 64}.png"
+    original.write_bytes(big.getvalue())
+    model = FakeModel([COMPLETE])
+    intake = make_intake(tmp_path, model)
+    intake.add_photo(ARTISAN, "b" * 64, original)
+
+    assert intake.hear(ARTISAN, "M", audio=b"o", mime="audio/ogg").kind == "ready"
+
+    sent = next(call[1] for call in model.calls if call[0] == "observe")
+    assert [mime for _, mime in sent] == ["image/jpeg", "image/jpeg"]
+    with Image.open(BytesIO(sent[1][0])) as copy:
+        assert copy.format == "JPEG" and copy.size == (1024, 768)
+        assert not copy.getexif() and "exif" not in copy.info
+        assert min(copy.getpixel((10, 10))) > 240  # transparency on white
+    assert sum(len(data) for data, _ in sent) < 1_000_000
+    assert original.read_bytes() == big.getvalue()
+
+
+def test_an_unreadable_photo_is_an_error_not_a_crash(tmp_path):
+    model = FakeModel([COMPLETE])
+    intake = make_intake(tmp_path, model)
+    broken = tmp_path / f"{'c' * 64}.jpg"
+    broken.write_bytes(b"\xff\xd8\xffsynthetic broken jpeg")
+    intake.add_photo(ARTISAN, "c" * 64, broken)
+
+    reply = intake.hear(ARTISAN, "M", audio=b"o", mime="audio/ogg")
+
+    assert reply.kind == "error" and "observe" not in [c[0] for c in model.calls]
 
 
 def test_edit_is_refused_for_a_listing_this_session_did_not_make(tmp_path):

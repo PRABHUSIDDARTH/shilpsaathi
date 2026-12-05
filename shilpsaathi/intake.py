@@ -13,12 +13,13 @@ from shilpsaathi.agents import Draft, Model, ModelError, build_story
 from shilpsaathi.gate.content import ARTISAN_STATED, ListingContent
 from shilpsaathi.gate.service import Buttons, Gate, State, Version
 from shilpsaathi.guard import Evidence
+from shilpsaathi.media import jpeg_copy
 from shilpsaathi.pricing import Quote, cost_floor, load_comps, quote
 
 log = logging.getLogger(__name__)
 MAX_PHOTOS = 10
 TELEGRAM_LIMIT = 4096
-_MIME = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".heic": "image/heic"}
+MODEL_PHOTO_SIDE = 1024  # ten such JPEGs stay far below Gemini's inline request limit
 _MISSING = {"craft": "craft", "material": "material", "size_cm": "size in cm",
             "hours": "hours of work", "material_cost_inr": "material cost in rupees"}
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
@@ -124,9 +125,7 @@ class Intake:
                 attributes, photos = session.attributes, session.photos
             else:
                 transcript, photos = said, session.photos
-                images = [(path.read_bytes(), _MIME.get(path.suffix, "image/jpeg"))
-                          for _, path in photos]
-                attributes = self.model.observe(images)
+                attributes = self.model.observe([_model_photo(path) for _, path in photos])
             draft = self.model.draft(transcript, attributes)
         except (ModelError, OSError) as error:
             log.warning("intake failed: %s", error)
@@ -196,6 +195,14 @@ class Intake:
             comps = loaded.comps
         floor = cost_floor(draft.material_cost_inr, draft.hours, self._labour, self._overhead)
         return quote(comps, draft.craft, draft.material, draft.size_cm, floor)
+
+
+def _model_photo(path: Path) -> tuple[bytes, str]:
+    """A small JPEG copy without metadata for the model. The stored original is untouched."""
+    copy = jpeg_copy(path.read_bytes(), MODEL_PHOTO_SIDE)
+    if copy is None:
+        raise OSError(f"photo {path.name} could not be read")
+    return copy, "image/jpeg"
 
 
 def _unsaid_numbers(draft: Draft, transcript: str) -> list[str]:

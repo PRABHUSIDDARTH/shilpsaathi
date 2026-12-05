@@ -13,11 +13,13 @@ from shilpsaathi.gate.service import State
 from shilpsaathi.intake import Intake
 
 from gate_helpers import ARTISAN, STRANGER, Clock, make_gate, raw_query
-from test_intake import ANSWER, BASE, COMPLETE, SHORT, TRANSCRIPT, FakeModel, comps_file
+from test_intake import (
+    ANSWER, BASE, COMPLETE, SHORT, TRANSCRIPT, FakeModel, comps_file, synthetic_jpeg,
+)
 from test_telegram_bot import TOKEN, FakeTelegram
 
 BASE_URL = "https://shop.example.test"
-PHOTO = b"synthetic-photo-bytes"
+PHOTO = synthetic_jpeg()
 VOICE = b"synthetic-ogg-bytes"
 FILES = {"photo-large": PHOTO, "voice1": VOICE, "voice2": b"synthetic-edit-ogg"}
 
