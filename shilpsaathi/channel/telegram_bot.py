@@ -245,7 +245,10 @@ def build_application(
             await query.answer(REFUSALS[result.refusal], show_alert=True)
         elif result.outcome == Outcome.EDIT_REQUESTED:
             await query.answer("Edit")
-            if intake is not None and intake.start_edit(user_id, result.listing_id):
+            if intake is not None and intake.waiting_for(user_id) == "follow_up":
+                note = ("First answer my question about the other item, or send new photos to "
+                        "start again. Nothing changed. Then tap Edit again.")
+            elif intake is not None and intake.start_edit(user_id, result.listing_id):
                 note = ("Send the change as a voice note or a text message. It makes a new "
                         "version, which you approve again.")
             else:

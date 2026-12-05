@@ -97,8 +97,13 @@ class Intake:
             session.waiting = None
 
     def start_edit(self, user: int, listing_id: int) -> bool:
-        """Only for the session's own latest listing: the notes for older ones are gone."""
+        """Only for the session's own latest listing: the notes for older ones are gone.
+
+        Refused while a follow-up question is open, so that its answer cannot become an edit.
+        """
         session = self._session(user)
+        if session.waiting == "follow_up":
+            return False
         if session.last is None or session.last.listing_id != listing_id:
             return False
         session.waiting = "edit"

@@ -134,6 +134,23 @@ def test_edit_makes_a_new_version_that_must_be_approved_again(tmp_path):
     assert bot.gate.published_content(1).title == "Round palm leaf basket"
 
 
+def test_edit_is_refused_while_another_item_waits_for_an_answer(tmp_path):
+    bot = Bot(tmp_path, FakeModel([COMPLETE, BASE, COMPLETE], transcripts=(TRANSCRIPT, SHORT)))
+    bot.photo()
+    first = keyboard(bot.voice().messages[-1])
+    bot.photo()
+    assert bot.voice().sent[-1] == BASE["follow_up_question"]
+
+    refused = bot.tap(first["Edit"])
+
+    assert "answer" in refused.sent[-1].lower() and "nothing changed" in refused.sent[-1].lower()
+    assert bot.intake.waiting_for(ARTISAN) == "follow_up"
+    answered = bot.say({"text": ANSWER})
+    assert list(keyboard(answered.messages[-1])) == ["Approve", "Edit", "Reject"]
+    assert raw_query(bot.db, "SELECT listing_id, version FROM listing_version") == [(1, 1), (2, 1)]
+    assert bot.gate.state(1) == State.PENDING
+
+
 def test_edit_from_someone_else_is_refused(tmp_path):
     bot = Bot(tmp_path, FakeModel([COMPLETE]))
     bot.config = Config(TOKEN, frozenset({ARTISAN, STRANGER}), tmp_path / "media",

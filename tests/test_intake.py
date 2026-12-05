@@ -289,6 +289,24 @@ def test_an_unreadable_photo_is_an_error_not_a_crash(tmp_path):
     assert reply.kind == "error" and "observe" not in [c[0] for c in model.calls]
 
 
+def test_edit_waits_until_an_open_follow_up_is_answered(tmp_path):
+    model = FakeModel([COMPLETE, BASE, COMPLETE], transcripts=(TRANSCRIPT, SHORT))
+    intake = make_intake(tmp_path, model)
+    gate = make_gate()
+    first = intake.submit(gate, ARTISAN, intake.hear(ARTISAN, "M", audio=b"o", mime="audio/ogg"))
+    intake.add_photo(ARTISAN, SHA, tmp_path / f"{SHA}.jpg")
+    assert intake.hear(ARTISAN, "M", audio=b"o2", mime="audio/ogg").kind == "ask"
+
+    assert not intake.start_edit(ARTISAN, first.version.listing_id)
+    assert intake.waiting_for(ARTISAN) == "follow_up"
+
+    answered = intake.hear(ARTISAN, "M", text=ANSWER)
+    assert answered.kind == "ready" and answered.listing_id is None
+    second = intake.submit(gate, ARTISAN, answered)
+    assert second.version.listing_id != first.version.listing_id
+    assert gate.state(first.version.version_id) == State.PENDING
+
+
 def test_edit_is_refused_for_a_listing_this_session_did_not_make(tmp_path):
     intake = make_intake(tmp_path, FakeModel([]))
 
