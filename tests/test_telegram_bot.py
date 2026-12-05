@@ -67,6 +67,16 @@ class FakeTelegram(BaseRequest):
         return 200, json.dumps({"ok": True, "result": result}).encode()
 
 
+async def settle(timeout=10):
+    """Wait for the handlers that run as their own tasks (block=False) to finish."""
+    async def drain():
+        while tasks := asyncio.all_tasks() - {asyncio.current_task(), waiting}:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    waiting = asyncio.current_task()
+    await asyncio.wait_for(drain(), timeout)
+
+
 def deliver(tmp_path, fake, message, user=ARTISAN, chat_type="private"):
     config = Config(TOKEN, frozenset({ARTISAN}), tmp_path / "media")
 
@@ -84,6 +94,7 @@ def deliver(tmp_path, fake, message, user=ARTISAN, chat_type="private"):
                 },
             }
             await app.process_update(Update.de_json(payload, app.bot))
+            await settle()
 
     asyncio.run(go())
     return config.media_dir

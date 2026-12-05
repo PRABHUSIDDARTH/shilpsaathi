@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import threading
 
 import pytest
 from telegram import Update
@@ -12,11 +13,11 @@ from shilpsaathi.config import Config
 from shilpsaathi.gate.service import State
 from shilpsaathi.intake import Intake
 
-from gate_helpers import ARTISAN, STRANGER, Clock, make_gate, raw_query
+from gate_helpers import ARTISAN, CONTENT, OTHER_ARTISAN, STRANGER, Clock, make_gate, raw_query
 from test_intake import (
     ANSWER, BASE, COMPLETE, SHORT, TRANSCRIPT, FakeModel, comps_file, synthetic_jpeg,
 )
-from test_telegram_bot import TOKEN, FakeTelegram
+from test_telegram_bot import TOKEN, FakeTelegram, settle
 
 BASE_URL = "https://shop.example.test"
 PHOTO = synthetic_jpeg()
@@ -40,6 +41,7 @@ class Bot:
             app = build_application(self.config, request=fake, gate=self.gate, intake=self.intake)
             async with app:
                 await app.process_update(Update.de_json({"update_id": 1, **payload}, app.bot))
+                await settle()
 
         asyncio.run(go())
         return fake
@@ -216,3 +218,65 @@ def test_a_decision_after_edit_ends_the_wait_for_a_change(tmp_path):
     assert bot.intake.waiting_for(ARTISAN) is None
     assert bot.say({"text": "thanks"}).sent == ["You said: thanks"]
     assert bot.gate.state(1) == State.COMMITTED
+
+
+class SlowModel(FakeModel):
+    """Transcription waits until the test lets it go, like a slow Gemini call."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.release = threading.Event()
+
+    def transcribe(self, audio, mime):
+        assert self.release.wait(10), "the test never released the model"
+        return super().transcribe(audio, mime)
+
+
+def test_a_slow_intake_blocks_no_one_else_and_one_artisans_updates_stay_in_order(tmp_path):
+    bot = Bot(tmp_path, SlowModel([COMPLETE]))
+    bot.config = Config(TOKEN, frozenset({ARTISAN, OTHER_ARTISAN}), tmp_path / "media",
+                        db_path=bot.db, public_base_url=BASE_URL)
+    other = bot.gate.draft(OTHER_ARTISAN, CONTENT)
+    bot.gate.check(other.version_id)
+    other_buttons = bot.gate.send_for_approval(other.version_id)
+    fake = FakeTelegram(files=FILES)
+
+    def message(n, content, user=ARTISAN):
+        sender = {"id": user, "is_bot": False, "first_name": "Synthetic", "last_name": "Maker"}
+        return {"update_id": n, "message": {"message_id": n, "date": 1, "from": sender,
+                                            "chat": {"id": user, "type": "private"}, **content}}
+
+    updates = [
+        message(1, {"photo": [{"file_id": "photo-large", "file_unique_id": "p",
+                               "width": 1280, "height": 960}]}),
+        message(2, {"voice": {"file_id": "voice1", "file_unique_id": "v", "duration": 4}}),
+        message(3, {"text": "hello"}),
+    ]
+    tap = {"update_id": 4, "callback_query": {
+        "id": "q", "chat_instance": "c", "data": other_buttons.approve,
+        "from": {"id": OTHER_ARTISAN, "is_bot": False, "first_name": "Other"},
+        "message": {"message_id": 9, "date": 1,
+                    "chat": {"id": OTHER_ARTISAN, "type": "private"}},
+    }}
+
+    async def go():
+        app = build_application(bot.config, request=fake, gate=bot.gate, intake=bot.intake)
+        async with app:
+            for update in updates:
+                await app.process_update(Update.de_json(update, app.bot))
+            await app.process_update(Update.de_json(tap, app.bot))
+            for _ in range(500):  # the other artisan is answered while the model is stuck
+                if fake.answers:
+                    break
+                await asyncio.sleep(0.01)
+            assert fake.answers and fake.answers[0]["text"] == "Approved"
+            assert bot.gate.state(other.version_id) == State.COMMITTED
+            assert not any(text.startswith("You said") for text in fake.sent)
+            bot.model.release.set()
+            await settle()
+
+    asyncio.run(go())
+
+    assert bot.gate.state(other.version_id + 1) == State.PENDING  # the photo came first
+    read_back = next(n for n, text in enumerate(fake.sent) if text.startswith("Draft listing"))
+    assert fake.sent.index("You said: hello") > read_back

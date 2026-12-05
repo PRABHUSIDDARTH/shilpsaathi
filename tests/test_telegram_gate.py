@@ -11,7 +11,7 @@ from shilpsaathi.config import Config
 from shilpsaathi.gate.service import State
 
 from gate_helpers import ARTISAN, OTHER_ARTISAN, STRANGER, TTL_SECONDS, Clock, make_gate, raw_query
-from test_telegram_bot import TOKEN, FakeTelegram
+from test_telegram_bot import TOKEN, FakeTelegram, settle
 
 BASE_URL = "https://shop.example.test"
 DEMO = {"text": "/demo", "entities": [{"type": "bot_command", "offset": 0, "length": 5}]}
@@ -37,6 +37,7 @@ class Bot:
             app = build_application(self.config, request=fake, gate=self.gate if gate else None)
             async with app:
                 await app.process_update(Update.de_json({"update_id": 1, **payload}, app.bot))
+                await settle()
 
         asyncio.run(go())
         return fake

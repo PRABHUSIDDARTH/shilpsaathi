@@ -10,6 +10,7 @@ Run with: uv run python -m shilpsaathi.channel.telegram_bot
 """
 
 import asyncio
+import functools
 import logging
 import os
 import sys
@@ -122,6 +123,22 @@ def build_application(
     # New messages in private chats only: replies must never expose an artisan to a group.
     base = filters.UpdateType.MESSAGE & filters.ChatType.PRIVATE
     allowed = base & filters.User(user_id=config.artisan_ids, allow_empty=False)
+
+    # Media, text and taps run as their own tasks, so one artisan's slow intake does not hold
+    # up anyone else. Each artisan's own updates still run one at a time, in order.
+    locks: dict[int, asyncio.Lock] = {}
+
+    def one_at_a_time(handler):
+        @functools.wraps(handler)
+        async def run_in_turn(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+            user_id = update.effective_user.id if update.effective_user else None
+            if user_id not in config.artisan_ids:  # strangers get no lock of their own
+                await handler(update, context)
+                return
+            async with locks.setdefault(user_id, asyncio.Lock()):
+                await handler(update, context)
+
+        return run_in_turn
 
     async def refuse(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text(
@@ -293,11 +310,14 @@ def build_application(
     app.add_handler(CommandHandler("start", start, filters=allowed))
     if gate is not None:
         app.add_handler(CommandHandler("demo", demo, filters=allowed))
-        app.add_handler(CallbackQueryHandler(tap))
-    app.add_handler(MessageHandler(allowed & filters.PHOTO, photo))
-    app.add_handler(MessageHandler(allowed & filters.VOICE, voice))
-    app.add_handler(MessageHandler(allowed & filters.Document.IMAGE, image_file))
-    app.add_handler(MessageHandler(allowed & filters.TEXT & ~filters.COMMAND, echo))
+        app.add_handler(CallbackQueryHandler(one_at_a_time(tap), block=False))
+    for kind, handler in (
+        (filters.PHOTO, photo),
+        (filters.VOICE, voice),
+        (filters.Document.IMAGE, image_file),
+        (filters.TEXT & ~filters.COMMAND, echo),
+    ):
+        app.add_handler(MessageHandler(allowed & kind, one_at_a_time(handler), block=False))
     app.add_handler(MessageHandler(allowed, unsupported))
     app.add_handler(MessageHandler(base, refuse))
     app.add_error_handler(on_error)

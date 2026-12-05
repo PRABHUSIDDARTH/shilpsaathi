@@ -29,3 +29,5 @@ package = false
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+# The tests run updates without starting the app and wait for handler tasks themselves.
+filterwarnings = ["ignore:Tasks created via `Application.create_task`:telegram.warnings.PTBUserWarning"]
