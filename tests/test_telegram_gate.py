@@ -86,6 +86,9 @@ def test_demo_sends_everything_that_will_be_published_and_publishes_nothing(bot)
 
     assert len(fake.sent) == 1
     content = json.loads(raw_query(bot.db, "SELECT content FROM listing_version")[0][0])
+    # The demo leaves the later fields empty. Pinned, so that filling one breaks this test.
+    assert (content.pop("claims"), content.pop("comps"), content.pop("photos")) == ([], [], [])
+    assert content.pop("price_confidence") == "demo" and fake.sent[0].startswith("Demo listing")
     for value in content.values():
         assert str(value) in fake.sent[0]
     assert "demo" in fake.sent[0].lower()

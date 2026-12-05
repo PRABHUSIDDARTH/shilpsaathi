@@ -4,7 +4,12 @@ import sqlite3
 
 import pytest
 
-from shilpsaathi.gate.content import ListingContent
+from shilpsaathi.gate.content import (
+    ARTISAN_STATED,
+    Claim,
+    CompCitation,
+    ListingContent,
+)
 from shilpsaathi.gate.service import GateError, Outcome, Refusal, State
 
 from gate_helpers import (
@@ -263,7 +268,10 @@ def test_4_approval_for_version_n_cannot_publish_version_n_plus_1(gate, db):
 
 def test_4_the_hash_covers_every_field_of_the_content(gate):
     edits = dict(
-        maker_name="X", title="X", story="X", price_low_inr=1, price_high_inr=9999
+        maker_name="X", title="X", story="X", price_low_inr=1, price_high_inr=9999,
+        claims=(Claim("X", ARTISAN_STATED, "X"),),
+        comps=(CompCitation(1, "https://example.com/a", "2026-01-02", "https://example.com/b"),),
+        photos=("a" * 64,), price_confidence="low",
     )
     assert set(edits) == set(ListingContent.__dataclass_fields__)
     base = gate.draft(ARTISAN, CONTENT)
