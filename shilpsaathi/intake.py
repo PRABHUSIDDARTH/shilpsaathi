@@ -118,6 +118,11 @@ class Intake:
         if session.waiting is None and not session.photos:
             return Reply("need_photo", "Send photos of the item first, then a voice note.")
         try:
+            model_photos = []
+            if session.waiting is None:  # a new batch: check the photos before any model call
+                model_photos, bad = _decode(session.photos)
+                if bad:
+                    return _unreadable(session, bad)
             if audio is not None:
                 said = self.model.transcribe(audio, mime)
             else:
@@ -131,7 +136,7 @@ class Intake:
                 attributes, photos = session.attributes, session.photos
             else:
                 transcript, photos = said, session.photos
-                attributes = self.model.observe([_model_photo(path) for _, path in photos])
+                attributes = self.model.observe(model_photos)
             draft = self.model.draft(transcript, attributes)
         except (ModelError, OSError) as error:
             log.warning("intake failed: %s", error)
@@ -203,12 +208,28 @@ class Intake:
         return quote(comps, draft.craft, draft.material, draft.size_cm, floor)
 
 
-def _model_photo(path: Path) -> tuple[bytes, str]:
-    """A small JPEG copy without metadata for the model. The stored original is untouched."""
-    copy = jpeg_copy(path.read_bytes(), MODEL_PHOTO_SIDE)
-    if copy is None:
-        raise OSError(f"photo {path.name} could not be read")
-    return copy, "image/jpeg"
+def _decode(photos: list[tuple[str, Path]]) -> tuple[list[tuple[bytes, str]], list[int]]:
+    """Small JPEG copies without metadata for the model, and the positions that cannot be
+    decoded. The stored originals are untouched.
+    """
+    copies, bad = [], []
+    for position, (_, path) in enumerate(photos, start=1):
+        copy = jpeg_copy(path.read_bytes(), MODEL_PHOTO_SIDE)
+        if copy is None:
+            bad.append(position)
+        else:
+            copies.append((copy, "image/jpeg"))
+    return copies, bad
+
+
+def _unreadable(session: _Session, bad: list[int]) -> Reply:
+    """Drop the bad photos from the batch and keep the rest."""
+    names = ", ".join(f"photo {position}" for position in bad)
+    log.warning("dropped %d undecodable photos", len(bad))
+    session.photos = [p for n, p in enumerate(session.photos, start=1) if n not in bad]
+    return Reply("error", f"I could not open {names}, so I removed it from this item. Please "
+                 "send it again as a normal photo (it may be damaged or too large), then "
+                 "send the voice note again.")
 
 
 def _unsaid_numbers(draft: Draft, transcript: str) -> list[str]:

@@ -280,3 +280,16 @@ def test_a_slow_intake_blocks_no_one_else_and_one_artisans_updates_stay_in_order
     assert bot.gate.state(other.version_id + 1) == State.PENDING  # the photo came first
     read_back = next(n for n, text in enumerate(fake.sent) if text.startswith("Draft listing"))
     assert fake.sent.index("You said: hello") > read_back
+
+
+def test_a_truncated_photo_is_reported_and_a_resent_one_works(tmp_path, monkeypatch):
+    monkeypatch.setitem(FILES, "photo-large", PHOTO[: len(PHOTO) // 2])
+    bot = Bot(tmp_path, FakeModel([COMPLETE]))
+    bot.photo()
+
+    assert "send it again" in bot.voice().sent[-1].lower()
+
+    monkeypatch.setitem(FILES, "photo-large", PHOTO)
+    bot.photo()
+    assert keyboard(bot.voice().messages[-1])
+    assert bot.gate.state(1) == State.PENDING

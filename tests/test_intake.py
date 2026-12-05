@@ -358,3 +358,24 @@ def test_long_messages_are_split_under_the_telegram_limit():
 
     assert all(len(part) <= 4096 for part in parts)
     assert "".join(parts).replace("\n", "") == text.replace("\n", "")
+
+
+def test_an_undecodable_photo_is_dropped_so_a_replacement_works(tmp_path):
+    model = FakeModel([COMPLETE])
+    intake = make_intake(tmp_path, model)
+    whole = synthetic_jpeg((640, 480), "green")
+    broken = tmp_path / "broken.jpg"
+    broken.write_bytes(whole[: len(whole) // 2])
+    intake.add_photo(ARTISAN, "b" * 64, broken)
+
+    refused = intake.hear(ARTISAN, "M", audio=b"ogg", mime="audio/ogg")
+
+    assert refused.kind == "error" and "photo 2" in refused.text
+    assert "send it again" in refused.text.lower() and model.calls == []
+
+    replacement = tmp_path / "replacement.jpg"
+    replacement.write_bytes(whole)
+    intake.add_photo(ARTISAN, "c" * 64, replacement)
+    reply = intake.hear(ARTISAN, "M", audio=b"ogg", mime="audio/ogg")
+
+    assert reply.kind == "ready" and reply.content.photos == (SHA, "c" * 64)
