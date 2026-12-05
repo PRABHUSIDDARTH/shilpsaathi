@@ -78,8 +78,9 @@ class Intake:
     def add_photo(self, user: int, sha: str, path: Path) -> None:
         """A photo starts (or adds to) a new listing and ends any open question."""
         session = self._session(user)
-        if session.waiting:
-            session.transcript, session.waiting = "", None
+        if session.waiting:  # the open question was about the previous item
+            session.photos, session.transcript, session.attributes = [], "", []
+            session.waiting = None
         if len(session.photos) < MAX_PHOTOS and sha not in (s for s, _ in session.photos):
             session.photos.append((sha, Path(path)))
 

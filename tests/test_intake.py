@@ -138,6 +138,34 @@ def test_one_follow_up_then_the_answer_is_added_to_the_transcript(tmp_path):
     assert [c[0] for c in model.calls].count("observe") == 1
 
 
+@pytest.mark.parametrize("pending", ["follow_up", "edit"])
+def test_photos_sent_after_a_question_start_a_new_item(tmp_path, pending):
+    if pending == "follow_up":
+        model = FakeModel([BASE, COMPLETE], transcripts=(SHORT, TRANSCRIPT),
+                          attributes=("square",))
+        intake = make_intake(tmp_path, model)
+        assert intake.hear(ARTISAN, "M", audio=b"o", mime="audio/ogg").kind == "ask"
+    else:
+        model = FakeModel([COMPLETE, COMPLETE], attributes=("square",))
+        intake = make_intake(tmp_path, model)
+        model.transcripts.append(TRANSCRIPT)
+        first = intake.submit(make_gate(), ARTISAN,
+                              intake.hear(ARTISAN, "M", audio=b"o", mime="audio/ogg"))
+        assert intake.start_edit(ARTISAN, first.version.listing_id)
+    assert intake.waiting_for(ARTISAN) == pending
+    new = tmp_path / f"{'d' * 64}.jpg"
+    new.write_bytes(synthetic_jpeg(colour="green"))
+
+    intake.add_photo(ARTISAN, "d" * 64, new)
+    reply = intake.hear(ARTISAN, "M", audio=b"o2", mime="audio/ogg")
+
+    assert reply.kind == "ready" and reply.listing_id is None
+    assert reply.content.photos == ("d" * 64,)
+    assert reply.evidence.transcript == TRANSCRIPT
+    last_observed = [c[1] for c in model.calls if c[0] == "observe"][-1]
+    assert len(last_observed) == 1
+
+
 def test_never_a_second_follow_up_and_never_a_guessed_number(tmp_path):
     intake = make_intake(tmp_path, FakeModel([BASE, BASE], transcripts=(SHORT,)))
     intake.hear(ARTISAN, "M", audio=b"ogg", mime="audio/ogg")
