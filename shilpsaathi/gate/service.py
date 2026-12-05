@@ -34,6 +34,7 @@ class Outcome(StrEnum):
     ALREADY_APPROVED = "already_approved"
     REJECTED = "rejected"
     REFUSED = "refused"
+    EDIT_REQUESTED = "edit_requested"
 
 
 class Refusal(StrEnum):
@@ -61,6 +62,7 @@ class Version:
 class Buttons:
     approve: str
     reject: str
+    edit: str
 
 
 @dataclass(frozen=True)
@@ -191,7 +193,7 @@ class Gate:
                 {"e": self._clock() + self._ttl, "v": version_id},
             )
             self._audit(db, "gate", State.PENDING, version_id)
-            buttons = Buttons(secrets.token_urlsafe(16), secrets.token_urlsafe(16))
+            buttons = Buttons(*(secrets.token_urlsafe(16) for _ in range(3)))
             for token, decision in ((buttons.approve, "approved"), (buttons.reject, "rejected")):
                 db.execute(
                     text(
@@ -199,6 +201,10 @@ class Gate:
                     ),
                     {"t": token, "v": version_id, "d": decision},
                 )
+            db.execute(
+                text("INSERT INTO edit_button (token, version_id) VALUES (:t, :v)"),
+                {"t": buttons.edit, "v": version_id},
+            )
             return buttons
 
     # The artisan's decision
@@ -210,7 +216,12 @@ class Gate:
                 text("SELECT version_id, decision FROM button WHERE token = :t"), {"t": token}
             ).first()
             if button is None:
-                return self._refuse(db, user_id, Refusal.UNKNOWN_BUTTON, None)
+                edit = db.execute(
+                    text("SELECT version_id FROM edit_button WHERE token = :t"), {"t": token}
+                ).scalar()
+                if edit is None:
+                    return self._refuse(db, user_id, Refusal.UNKNOWN_BUTTON, None)
+                return self._edit_request(db, self._version(db, edit), user_id)
 
             version = self._version(db, button.version_id)
             if version.artisan_id != user_id:
@@ -272,6 +283,31 @@ class Gate:
                 version_id=version.id,
                 approval_id=approval_id,
             )
+
+    def _edit_request(self, db: Connection, version, user_id: int) -> TapResult:
+        """Edit changes nothing yet: the change arrives later and goes through edit()."""
+        if version.artisan_id != user_id:
+            return self._refuse(db, user_id, Refusal.NOT_OWNER, version)
+        if version.superseded:
+            return self._refuse(db, user_id, Refusal.SUPERSEDED, version)
+        decided = db.execute(
+            text("SELECT 1 FROM approval WHERE version_id = :v"), {"v": version.id}
+        ).first()
+        if decided is not None:
+            return self._refuse(db, user_id, Refusal.ALREADY_DECIDED, version)
+        if version.state == State.EXPIRED:
+            return self._refuse(db, user_id, Refusal.EXPIRED, version)
+        if version.state != State.PENDING:
+            return self._refuse(db, user_id, Refusal.NOT_PENDING, version)
+        if self._clock() >= version.expires_at:
+            self._set_state(db, version.id, State.EXPIRED, "gate")
+            return TapResult(
+                Outcome.REFUSED, Refusal.EXPIRED, version.listing_id, version.id
+            )
+        self._audit(db, user_id, Outcome.EDIT_REQUESTED, version.id)
+        return TapResult(
+            Outcome.EDIT_REQUESTED, listing_id=version.listing_id, version_id=version.id
+        )
 
     # Publishing
 

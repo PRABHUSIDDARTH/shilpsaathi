@@ -3,9 +3,13 @@
 Normal photos (compressed by Telegram) are the default. Images sent as files are
 also accepted and stored byte for byte.
 
+With GEMINI_API_KEY set, photos followed by a voice note become a draft listing that the
+Faithfulness Guard checks and the artisan approves, edits or rejects.
+
 Run with: uv run python -m shilpsaathi.channel.telegram_bot
 """
 
+import asyncio
 import logging
 import os
 import sys
@@ -26,14 +30,18 @@ from telegram.ext import (
 )
 from telegram.request import BaseRequest
 
+from shilpsaathi.agents import GeminiModel
 from shilpsaathi.config import Config, ConfigError, load_config
 from shilpsaathi.gate.content import ListingContent
 from shilpsaathi.gate.db import open_database
 from shilpsaathi.gate.service import Gate, Outcome, Refusal
+from shilpsaathi.intake import Intake, Reply, read_back
 from shilpsaathi.media import StoredMedia, image_extension, store_media
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SEND_GUIDE = "Send a photo or a voice note."
+AI_OFF = "AI intake is off: photos and voice notes are only stored."
+NEXT_STEP = "Send more photos, or a voice note about this item."
 # The Bot API will not let a bot download a larger file.
 MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
 
@@ -94,9 +102,18 @@ def _read_back(listing: ListingContent, minutes: float) -> str:
 
 
 def build_application(
-    config: Config, request: BaseRequest | None = None, gate: Gate | None = None
+    config: Config,
+    request: BaseRequest | None = None,
+    gate: Gate | None = None,
+    intake: Intake | None = None,
 ) -> Application:
-    """Without a gate, the bot has no /demo command and no approval buttons."""
+    """Without a gate, the bot has no /demo command and no approval buttons.
+
+    Without an intake (no Gemini key), media is only stored. The intake keeps its sessions,
+    so the same one must be passed each time the application is built.
+    """
+    if intake is not None and gate is None:
+        raise ValueError("AI intake needs the approval gate")
     builder = Application.builder().token(config.telegram_bot_token)
     if request is not None:
         builder = builder.request(request).get_updates_request(request)
@@ -113,9 +130,13 @@ def build_application(
         )
 
     async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        await update.message.reply_text(f"Vanakkam! {SEND_GUIDE}")
+        off = "" if intake is not None else f" {AI_OFF}"
+        await update.message.reply_text(f"Vanakkam! {SEND_GUIDE}{off}")
 
     async def echo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if intake is not None and intake.waiting_for(update.effective_user.id):
+            await listen(update, text=update.message.text)
+            return
         # Telegram caps a message at 4096 characters.
         await update.message.reply_text(f"You said: {update.message.text}"[:4096])
 
@@ -123,19 +144,61 @@ def build_application(
         telegram_file = await message.get_bot().get_file(file_id)
         return bytes(await telegram_file.download_as_bytearray())
 
-    async def confirm(message: Message, stored: StoredMedia, label: str) -> None:
+    async def store(data: bytes, ext: str) -> StoredMedia:
+        return await asyncio.to_thread(store_media, config.media_dir, data, ext)
+
+    async def confirm(message: Message, stored: StoredMedia, label: str, hint: str = "") -> None:
         await message.reply_text(
-            f"{label} stored ({stored.size} bytes).\nsha256: {stored.sha256}"
+            f"{label} stored ({stored.size} bytes).\nsha256: {stored.sha256}{hint}"
         )
+
+    async def keep_photo(update: Update, data: bytes, ext: str, label: str) -> None:
+        stored = await store(data, ext)
+        if intake is None:
+            await confirm(update.message, stored, label)
+            return
+        intake.add_photo(update.effective_user.id, stored.sha256, stored.path)
+        await confirm(update.message, stored, label, f"\n{NEXT_STEP}")
 
     async def photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         largest = update.message.photo[-1]  # Telegram lists sizes smallest first
         data = await download(update.message, largest.file_id)
-        await confirm(update.message, store_media(config.media_dir, data, "jpg"), "Photo")
+        await keep_photo(update, data, "jpg", "Photo")
 
     async def voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         data = await download(update.message, update.message.voice.file_id)
-        await confirm(update.message, store_media(config.media_dir, data, "ogg"), "Voice note")
+        await confirm(update.message, await store(data, "ogg"), "Voice note")
+        if intake is not None:
+            await listen(update, audio=data, mime="audio/ogg")
+
+    async def listen(update: Update, **said) -> None:
+        """Model work runs in a thread; the gate stays on this one, next to its database."""
+        user = update.effective_user
+        reply: Reply = await asyncio.to_thread(intake.hear, user.id, user.full_name, **said)
+        if reply.kind != "ready":
+            await update.message.reply_text(reply.text)
+            return
+        submitted = intake.submit(gate, user.id, reply)
+        if submitted.buttons is None:
+            findings = "\n".join(f"- {finding}" for finding in submitted.findings)
+            await update.message.reply_text(
+                "The Faithfulness Guard blocked this draft. Nothing was sent for approval.\n"
+                f"{findings}\n\nSend a correction as a voice note or text, "
+                "or send new photos to start again."[:4096]
+            )
+            return
+        buttons = submitted.buttons
+        keyboard = InlineKeyboardMarkup(
+            [[
+                InlineKeyboardButton("Approve", callback_data=buttons.approve),
+                InlineKeyboardButton("Edit", callback_data=buttons.edit),
+                InlineKeyboardButton("Reject", callback_data=buttons.reject),
+            ]]
+        )
+        *first, last = read_back(reply, config.approval_ttl_minutes)
+        for part in first:
+            await update.message.reply_text(part)
+        await update.message.reply_text(last, reply_markup=keyboard)
 
     async def image_file(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         document = update.message.document
@@ -151,7 +214,7 @@ def build_application(
                 "Nothing was stored. I can keep JPEG, PNG, WebP or HEIC image files."
             )
             return
-        await confirm(update.message, store_media(config.media_dir, data, ext), "Original image")
+        await keep_photo(update, data, ext, "Original image")
 
     async def demo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         version = gate.draft(update.effective_user.id, DEMO_LISTING)
@@ -180,6 +243,15 @@ def build_application(
         result = gate.tap(query.data, user_id)
         if result.outcome == Outcome.REFUSED:
             await query.answer(REFUSALS[result.refusal], show_alert=True)
+        elif result.outcome == Outcome.EDIT_REQUESTED:
+            await query.answer("Edit")
+            if intake is not None and intake.start_edit(user_id, result.listing_id):
+                note = ("Send the change as a voice note or a text message. It makes a new "
+                        "version, which you approve again.")
+            else:
+                note = ("I no longer have the notes for this listing. Nothing changed. "
+                        "Send the photos and the voice note again.")
+            await context.bot.send_message(user_id, note)
         elif result.outcome == Outcome.REJECTED:
             await query.answer("Rejected")
             await context.bot.send_message(user_id, "Rejected. Nothing was published.")
@@ -252,7 +324,17 @@ def main() -> None:
     if not config.artisan_ids:
         log.warning("ARTISAN_TELEGRAM_IDS is empty: nothing will be stored")
     gate = Gate(open_database(config.db_path), ttl_seconds=config.approval_ttl_minutes * 60)
-    run(build_application(config, gate=gate))
+    intake = None
+    if config.gemini_api_key:
+        intake = Intake(
+            GeminiModel(config.gemini_api_key, config.gemini_model),
+            PROJECT_ROOT / config.comps_path,
+            config.labour_rate_inr,
+            config.overhead_inr,
+        )
+    else:
+        log.warning("GEMINI_API_KEY is empty: %s", AI_OFF)
+    run(build_application(config, gate=gate, intake=intake))
 
 
 if __name__ == "__main__":

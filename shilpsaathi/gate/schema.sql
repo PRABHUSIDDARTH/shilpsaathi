@@ -229,3 +229,17 @@ BEGIN SELECT RAISE(ABORT, 'guard_trace is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS guard_trace_no_replace BEFORE INSERT ON guard_trace
 WHEN EXISTS (SELECT 1 FROM guard_trace WHERE id = NEW.id OR version_id = NEW.version_id)
 BEGIN SELECT RAISE(ABORT, 'guard_trace is append-only'); END;
+
+-- The Edit button. Kept apart from `button`, whose decisions are only approve or reject.
+CREATE TABLE IF NOT EXISTS edit_button (
+    token       TEXT NOT NULL PRIMARY KEY,
+    version_id  INTEGER NOT NULL REFERENCES listing_version(id)
+);
+
+CREATE TRIGGER IF NOT EXISTS edit_button_no_update BEFORE UPDATE ON edit_button
+BEGIN SELECT RAISE(ABORT, 'edit_button is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS edit_button_no_delete BEFORE DELETE ON edit_button
+BEGIN SELECT RAISE(ABORT, 'edit_button is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS edit_button_no_replace BEFORE INSERT ON edit_button
+WHEN EXISTS (SELECT 1 FROM edit_button WHERE token = NEW.token OR rowid = NEW.rowid)
+BEGIN SELECT RAISE(ABORT, 'edit_button is append-only'); END;

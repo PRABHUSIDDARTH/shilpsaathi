@@ -6,10 +6,12 @@ from dataclasses import replace
 import pytest
 
 from shilpsaathi.gate.content import ARTISAN_STATED, IMAGE_OBSERVED, Claim
-from shilpsaathi.gate.service import GateError, State
+from shilpsaathi.gate.service import GateError, Outcome, Refusal, State
 from shilpsaathi.guard import Evidence, Report
 
-from gate_helpers import ARTISAN, CONTENT, STRANGER, Clock, changed, make_gate, raw_query
+from gate_helpers import (
+    ARTISAN, CONTENT, STRANGER, TTL_SECONDS, Clock, changed, make_gate, raw_query,
+)
 
 # Synthetic test listing: not a real artisan or a real transcript.
 CLAIMS = (
@@ -49,7 +51,8 @@ def test_an_untraced_claim_is_blocked_and_its_findings_are_kept(gate):
     version = gate.draft(ARTISAN, planted, EVIDENCE)
 
     assert gate.check(version.version_id) == State.BLOCKED
-    assert gate.findings(version.version_id) == ("claim 2 evidence must equal a confirmed attribute",)
+    assert gate.findings(version.version_id) == (
+        "claim 2 evidence must equal a confirmed attribute",)
     with pytest.raises(GateError):
         gate.send_for_approval(version.version_id)
 
@@ -94,7 +97,7 @@ def test_an_edit_carries_its_own_evidence(gate, db):
     first = gate.draft(ARTISAN, TRACED, EVIDENCE)
     gate.check(first.version_id)
     gate.send_for_approval(first.version_id)
-    longer = Evidence(EVIDENCE.transcript + " It is twelve years old work.", EVIDENCE.confirmed_attributes)
+    longer = Evidence(EVIDENCE.transcript + " It is new work.", EVIDENCE.confirmed_attributes)
 
     second = gate.edit(first.listing_id, ARTISAN, TRACED, longer)
 
@@ -178,3 +181,79 @@ def test_an_existing_database_gains_the_new_tables(db, clock):
 
     version = reopened.draft(ARTISAN, TRACED, EVIDENCE)
     assert reopened.check(version.version_id) == State.CHECKED
+
+
+# The Edit button: its own opaque token, looked up and owner-checked like the others.
+
+
+def sent(gate, content=TRACED, evidence=EVIDENCE):
+    version = gate.draft(ARTISAN, content, evidence)
+    gate.check(version.version_id)
+    return version, gate.send_for_approval(version.version_id)
+
+
+def test_an_edit_tap_is_recorded_and_changes_nothing_else(gate, db):
+    version, buttons = sent(gate)
+
+    tap = gate.tap(buttons.edit, ARTISAN)
+
+    assert tap.outcome == Outcome.EDIT_REQUESTED
+    assert (tap.listing_id, tap.version_id) == (version.listing_id, version.version_id)
+    assert gate.state(version.version_id) == State.PENDING
+    assert raw_query(db, "SELECT * FROM approval") == []
+    assert gate.audit(version.listing_id)[-1].action == "edit_requested"
+
+
+def test_edit_tokens_are_opaque_and_distinct(gate):
+    _, first = sent(gate)
+    _, second = sent(gate)
+
+    tokens = {first.approve, first.reject, first.edit, second.edit}
+    assert len(tokens) == 4
+    assert all(20 <= len(t.encode()) <= 64 and "edit" not in t for t in (first.edit, second.edit))
+
+
+def test_an_edit_tap_is_refused_for_strangers_old_decided_and_expired(gate, clock):
+    version, buttons = sent(gate)
+    assert gate.tap(buttons.edit, STRANGER).refusal == Refusal.NOT_OWNER
+
+    gate.tap(buttons.reject, ARTISAN)
+    assert gate.tap(buttons.edit, ARTISAN).refusal == Refusal.ALREADY_DECIDED
+
+    _, later = sent(gate)
+    clock.now += TTL_SECONDS
+    assert gate.tap(later.edit, ARTISAN).refusal == Refusal.EXPIRED
+
+    _, newest = sent(gate)
+    gate.edit(gate.tap(newest.edit, ARTISAN).listing_id, ARTISAN, TRACED, EVIDENCE)
+    assert gate.tap(newest.edit, ARTISAN).refusal == Refusal.SUPERSEDED
+
+
+def test_an_edit_produces_a_new_version_that_needs_its_own_approval(gate):
+    version, buttons = sent(gate)
+    gate.tap(buttons.edit, ARTISAN)
+
+    second = gate.edit(version.listing_id, ARTISAN, replace(TRACED, title="Round basket"), EVIDENCE)
+
+    assert gate.state(version.version_id) == State.EDITED
+    assert gate.tap(buttons.approve, ARTISAN).refusal == Refusal.SUPERSEDED
+    gate.check(second.version_id)
+    again = gate.send_for_approval(second.version_id)
+    tap = gate.tap(again.approve, ARTISAN)
+    gate.commit(second.version_id, tap.approval_id)
+    assert gate.published_content(version.listing_id).title == "Round basket"
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE edit_button SET rowid = rowid",
+    "DELETE FROM edit_button",
+    "INSERT OR REPLACE INTO edit_button SELECT * FROM edit_button",
+])
+def test_edit_buttons_are_append_only(gate, db, sql):
+    sent(gate)
+    before = raw_query(db, "SELECT * FROM edit_button")
+
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        raw_query(db, sql)
+
+    assert raw_query(db, "SELECT * FROM edit_button") == before

@@ -1,0 +1,186 @@
+"""AI intake through the real python-telegram-bot stack. Telegram's HTTP and the Model are fakes."""
+
+import asyncio
+import hashlib
+import json
+
+import pytest
+from telegram import Update
+
+from shilpsaathi.channel.telegram_bot import build_application
+from shilpsaathi.config import Config
+from shilpsaathi.gate.service import State
+from shilpsaathi.intake import Intake
+
+from gate_helpers import ARTISAN, STRANGER, Clock, make_gate, raw_query
+from test_intake import ANSWER, BASE, COMPLETE, TRANSCRIPT, FakeModel, comps_file
+from test_telegram_bot import TOKEN, FakeTelegram
+
+BASE_URL = "https://shop.example.test"
+PHOTO = b"synthetic-photo-bytes"
+VOICE = b"synthetic-ogg-bytes"
+FILES = {"photo-large": PHOTO, "voice1": VOICE, "voice2": b"synthetic-edit-ogg"}
+
+
+class Bot:
+    def __init__(self, tmp_path, model, ai=True):
+        self.db = tmp_path / "bot.db"
+        self.gate = make_gate(self.db, Clock())
+        self.model = model
+        self.config = Config(TOKEN, frozenset({ARTISAN}), tmp_path / "media", db_path=self.db,
+                             public_base_url=BASE_URL)
+        self.intake = Intake(model, comps_file(tmp_path), 60, 0) if ai else None
+
+    def process(self, payload):
+        fake = FakeTelegram(files=FILES)
+
+        async def go():
+            app = build_application(self.config, request=fake, gate=self.gate, intake=self.intake)
+            async with app:
+                await app.process_update(Update.de_json({"update_id": 1, **payload}, app.bot))
+
+        asyncio.run(go())
+        return fake
+
+    def say(self, content, user=ARTISAN):
+        sender = {"id": user, "is_bot": False, "first_name": "Synthetic", "last_name": "Maker"}
+        return self.process({"message": {"message_id": 1, "date": 1, "from": sender,
+                                         "chat": {"id": user, "type": "private"}, **content}})
+
+    def tap(self, data, user=ARTISAN):
+        return self.process({"callback_query": {
+            "id": "q", "chat_instance": "c", "data": data,
+            "from": {"id": user, "is_bot": False, "first_name": "Synthetic"},
+            "message": {"message_id": 2, "date": 1, "chat": {"id": user, "type": "private"}},
+        }})
+
+    def photo(self):
+        return self.say({"photo": [{"file_id": "photo-large", "file_unique_id": "p",
+                                    "width": 1280, "height": 960}]})
+
+    def voice(self, file_id="voice1"):
+        return self.say({"voice": {"file_id": file_id, "file_unique_id": file_id, "duration": 4}})
+
+
+def keyboard(message):
+    markup = message.get("reply_markup")
+    markup = json.loads(markup) if isinstance(markup, str) else markup
+    return {b["text"]: b["callback_data"] for b in markup["inline_keyboard"][0]} if markup else None
+
+
+def test_end_to_end_photo_and_voice_note_to_a_published_listing(tmp_path):
+    bot = Bot(tmp_path, FakeModel([COMPLETE]))
+
+    stored = bot.photo()
+    assert len(stored.sent) == 1 and hashlib.sha256(PHOTO).hexdigest() in stored.sent[0]
+
+    read_back = bot.voice()
+
+    assert ("transcribe", VOICE, "audio/ogg") in bot.model.calls
+    buttons = keyboard(read_back.messages[-1])
+    assert list(buttons) == ["Approve", "Edit", "Reject"]
+    assert all(keyboard(m) is None for m in read_back.messages[:-1])
+    text = "\n".join(read_back.sent)
+    assert "Maker: Synthetic Maker" in text
+    assert "Story: I weave palm leaf baskets. It is round." in text
+    assert "not approved" in text and "cost floor only" in text
+    assert bot.gate.state(1) == State.PENDING
+    assert raw_query(bot.db, "SELECT passed FROM guard_trace") == [(1,)]
+    assert raw_query(bot.db, "SELECT transcript FROM evidence") == [(TRANSCRIPT,)]
+    assert raw_query(bot.db, "SELECT * FROM published") == []
+
+    approved = bot.tap(buttons["Approve"])
+
+    assert bot.gate.state(1) == State.COMMITTED
+    assert f"{BASE_URL}/p/1" in approved.sent[-1]
+    published = bot.gate.published_content(1)
+    assert published.maker_name == "Synthetic Maker"
+    assert published.photos == (hashlib.sha256(PHOTO).hexdigest(),)
+    assert published.price_confidence == "low" and published.price_low_inr == 480
+    assert [e.action for e in bot.gate.audit(1)] == [
+        "drafted", "checked", "pending", "approved", "committed"]
+
+
+def test_one_follow_up_answered_by_text(tmp_path):
+    bot = Bot(tmp_path, FakeModel([BASE, COMPLETE]))
+    bot.photo()
+
+    asked = bot.voice()
+    assert asked.sent[-1] == BASE["follow_up_question"] and keyboard(asked.messages[-1]) is None
+
+    answered = bot.say({"text": ANSWER})
+
+    assert list(keyboard(answered.messages[-1])) == ["Approve", "Edit", "Reject"]
+    assert raw_query(bot.db, "SELECT transcript FROM evidence") == [(f"{TRANSCRIPT}\n{ANSWER}",)]
+
+
+def test_edit_makes_a_new_version_that_must_be_approved_again(tmp_path):
+    renamed = {**COMPLETE, "title": "Round palm leaf basket"}
+    bot = Bot(tmp_path, FakeModel([COMPLETE, renamed]))
+    bot.photo()
+    first = keyboard(bot.voice().messages[-1])
+
+    asked = bot.tap(first["Edit"])
+    assert "voice" in asked.sent[-1] and "text" in asked.sent[-1]
+
+    second = keyboard(bot.say({"text": "Call it round."}).messages[-1])
+
+    assert bot.gate.state(1) == State.EDITED and bot.gate.state(2) == State.PENDING
+    refused = bot.tap(first["Approve"])
+    assert refused.answers[-1]["show_alert"] and bot.gate.state(1) == State.EDITED
+    bot.tap(second["Approve"])
+    assert bot.gate.published_content(1).title == "Round palm leaf basket"
+
+
+def test_edit_from_someone_else_is_refused(tmp_path):
+    bot = Bot(tmp_path, FakeModel([COMPLETE]))
+    bot.config = Config(TOKEN, frozenset({ARTISAN, STRANGER}), tmp_path / "media",
+                        db_path=bot.db, public_base_url=BASE_URL)
+    bot.photo()
+    edit = keyboard(bot.voice().messages[-1])["Edit"]
+
+    fake = bot.tap(edit, user=STRANGER)
+
+    assert fake.answers[-1]["show_alert"] and bot.intake.waiting_for(STRANGER) is None
+    assert bot.intake.waiting_for(ARTISAN) is None
+
+
+def test_a_blocked_listing_lists_the_findings_and_sends_no_buttons(tmp_path):
+    planted = {**COMPLETE, "title": "Royal palm leaf basket"}
+    bot = Bot(tmp_path, FakeModel([planted]))
+    bot.photo()
+
+    fake = bot.voice()
+
+    assert all(keyboard(m) is None for m in fake.messages)
+    assert "blocked term: royal" in fake.sent[-1] and "Nothing was sent" in fake.sent[-1]
+    assert bot.gate.state(1) == State.BLOCKED
+    assert raw_query(bot.db, "SELECT * FROM button") == []
+
+
+def test_a_long_read_back_is_split_with_the_buttons_on_the_last_message(tmp_path):
+    long_claims = [{"text": f"I wove section {n} by hand.", "source": "ARTISAN_STATED",
+                    "evidence": f"section {n} by hand"} for n in range(120)]
+    transcript = " ".join(f"I wove section {n} by hand." for n in range(120))
+    bot = Bot(tmp_path, FakeModel([{**COMPLETE, "claims": long_claims}], transcripts=(transcript,)))
+    bot.photo()
+
+    fake = bot.voice()
+
+    assert len(fake.messages) >= 3 and all(len(t) <= 4096 for t in fake.sent)
+    assert keyboard(fake.messages[-1]) and all(keyboard(m) is None for m in fake.messages[:-1])
+
+
+def test_without_a_gemini_key_the_bot_says_ai_intake_is_off(tmp_path):
+    bot = Bot(tmp_path, FakeModel([]), ai=False)
+    start = {"text": "/start", "entities": [{"type": "bot_command", "offset": 0, "length": 6}]}
+
+    assert "AI intake is off" in bot.say(start).sent[0]
+    assert len(bot.voice().sent) == 1 and bot.model.calls == []
+    assert bot.say({"text": "hello"}).sent == ["You said: hello"]
+
+
+def test_text_with_no_open_question_is_still_echoed(tmp_path):
+    bot = Bot(tmp_path, FakeModel([]))
+
+    assert bot.say({"text": "hello"}).sent == ["You said: hello"]

@@ -1,0 +1,250 @@
+"""Turns an artisan's photos and voice note into a listing for the gate. No Telegram here.
+
+hear() does the slow model and file work and may run in a worker thread. submit() talks to
+the gate and must run where the gate's database connection lives.
+"""
+
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from shilpsaathi.agents import Draft, Model, ModelError, build_story
+from shilpsaathi.gate.content import ARTISAN_STATED, ListingContent
+from shilpsaathi.gate.service import Buttons, Gate, State, Version
+from shilpsaathi.guard import Evidence
+from shilpsaathi.pricing import Quote, cost_floor, load_comps, quote
+
+log = logging.getLogger(__name__)
+MAX_PHOTOS = 10
+TELEGRAM_LIMIT = 4096
+_MIME = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".heic": "image/heic"}
+_MISSING = {"craft": "craft", "material": "material", "size_cm": "size in cm",
+            "hours": "hours of work", "material_cost_inr": "material cost in rupees"}
+
+
+@dataclass
+class _Last:
+    """The latest listing made in this session, kept so that Edit can build on it."""
+
+    listing_id: int
+    transcript: str
+    attributes: list[str]
+    photos: list[tuple[str, Path]]
+
+
+@dataclass
+class _Session:
+    photos: list[tuple[str, Path]] = field(default_factory=list)
+    transcript: str = ""
+    attributes: list[str] = field(default_factory=list)
+    waiting: str | None = None  # "follow_up" or "edit"
+    last: _Last | None = None
+
+
+@dataclass(frozen=True)
+class Reply:
+    kind: str  # need_photo, ask, send_again, error or ready
+    text: str = ""
+    content: ListingContent | None = None
+    evidence: Evidence | None = None
+    draft: Draft | None = None
+    quote: Quote | None = None
+    listing_id: int | None = None  # set when the reply edits an existing listing
+
+
+@dataclass(frozen=True)
+class Submitted:
+    version: Version
+    buttons: Buttons | None  # None when the guard blocked the version
+    findings: tuple[str, ...] = ()
+
+
+class Intake:
+    def __init__(self, model: Model, comps_path: Path, labour_rate_inr: float, overhead_inr: float):
+        self.model = model
+        self._comps_path = Path(comps_path)
+        self._labour = labour_rate_inr
+        self._overhead = overhead_inr
+        self._sessions: dict[int, _Session] = {}  # in memory: a restart forgets them
+
+    def _session(self, user: int) -> _Session:
+        return self._sessions.setdefault(user, _Session())
+
+    def add_photo(self, user: int, sha: str, path: Path) -> None:
+        """A photo starts (or adds to) a new listing and ends any open question."""
+        session = self._session(user)
+        if session.waiting:
+            session.transcript, session.waiting = "", None
+        if len(session.photos) < MAX_PHOTOS and sha not in (s for s, _ in session.photos):
+            session.photos.append((sha, Path(path)))
+
+    def has_photos(self, user: int) -> bool:
+        return bool(self._session(user).photos)
+
+    def waiting_for(self, user: int) -> str | None:
+        return self._session(user).waiting
+
+    def start_edit(self, user: int, listing_id: int) -> bool:
+        """Only for the session's own latest listing: the notes for older ones are gone."""
+        session = self._session(user)
+        if session.last is None or session.last.listing_id != listing_id:
+            return False
+        session.waiting = "edit"
+        return True
+
+    def hear(
+        self, user: int, maker_name: str, *, audio: bytes | None = None, mime: str = "",
+        text: str | None = None,
+    ) -> Reply:
+        """A voice note or a text answer. Blocking: model calls and file reads."""
+        session = self._session(user)
+        if session.waiting is None and not session.photos:
+            return Reply("need_photo", "Send photos of the item first, then a voice note.")
+        try:
+            if audio is not None:
+                said = self.model.transcribe(audio, mime)
+            else:
+                said = (text or "").strip()
+            if session.waiting == "edit":
+                last = session.last
+                transcript = f"{last.transcript}\n{said}"
+                attributes, photos = last.attributes, last.photos
+            elif session.waiting == "follow_up":
+                transcript = f"{session.transcript}\n{said}"
+                attributes, photos = session.attributes, session.photos
+            else:
+                transcript, photos = said, session.photos
+                images = [(path.read_bytes(), _MIME.get(path.suffix, "image/jpeg"))
+                          for _, path in photos]
+                attributes = self.model.observe(images)
+            draft = self.model.draft(transcript, attributes)
+        except (ModelError, OSError) as error:
+            log.warning("intake failed: %s", error)
+            return Reply("error", "I could not work on that just now. Please send it again.")
+
+        missing = draft.missing()
+        if missing and session.waiting is None:
+            session.transcript, session.attributes = transcript, attributes
+            session.waiting = "follow_up"
+            return Reply("ask", draft.follow_up_question or _question(missing))
+        if missing:
+            names = ", ".join(_MISSING[name] for name in missing)
+            if session.waiting == "edit":
+                return Reply("send_again", f"After that change I still need: {names}. "
+                             "Nothing changed. Send the change again, with these details.")
+            self._sessions[user] = _Session(last=session.last)
+            return Reply("send_again", f"I still need: {names}. I never guess these. "
+                         "Please send the photos and the voice note again, and say them.")
+
+        priced = self._quote(draft)
+        content = ListingContent(
+            maker_name=maker_name,
+            title=draft.title,
+            story=build_story(draft.claims),
+            price_low_inr=priced.low_inr,
+            price_high_inr=priced.high_inr,
+            claims=draft.listing_claims(),
+            comps=priced.citations,
+            photos=tuple(sha for sha, _ in photos),
+            price_confidence=priced.confidence,
+        )
+        evidence = Evidence(transcript, tuple(attributes))
+        listing_id = session.last.listing_id if session.waiting == "edit" else None
+        session.transcript, session.attributes = transcript, attributes
+        return Reply("ready", content=content, evidence=evidence, draft=draft, quote=priced,
+                     listing_id=listing_id)
+
+    def submit(self, gate: Gate, user: int, reply: Reply) -> Submitted:
+        """Draft (or edit), check, and send for approval if the guard passes."""
+        if reply.listing_id is None:
+            version = gate.draft(user, reply.content, reply.evidence)
+        else:
+            version = gate.edit(reply.listing_id, user, reply.content, reply.evidence)
+        session = self._session(user)
+        photos = session.last.photos if reply.listing_id is not None else session.photos
+        session.last = _Last(version.listing_id, reply.evidence.transcript,
+                             list(reply.evidence.confirmed_attributes), photos)
+        session.photos, session.transcript, session.attributes = [], "", []
+        if gate.check(version.version_id) == State.BLOCKED:
+            session.waiting = "edit"  # a corrected message makes the next version
+            return Submitted(version, None, gate.findings(version.version_id))
+        session.waiting = None
+        return Submitted(version, gate.send_for_approval(version.version_id))
+
+    def _quote(self, draft: Draft) -> Quote:
+        try:
+            loaded = load_comps(self._comps_path)
+        except OSError:
+            log.warning("comparables file missing: pricing from the cost floor only")
+            comps = ()
+        else:
+            if loaded.refused:
+                log.warning("%d comparable rows refused", len(loaded.refused))
+            comps = loaded.comps
+        floor = cost_floor(draft.material_cost_inr, draft.hours, self._labour, self._overhead)
+        return quote(comps, draft.craft, draft.material, draft.size_cm, floor)
+
+
+def _question(missing: list[str]) -> str:
+    return "Please tell me: " + ", ".join(_MISSING[name] for name in missing) + "."
+
+
+def read_back(reply: Reply, minutes: float) -> list[str]:
+    """Every published field, then the aids. Split to fit Telegram's message limit."""
+    content, priced = reply.content, reply.quote
+    lines = [
+        "Draft listing. Nothing is public until you tap Approve.",
+        "",
+        f"Maker: {content.maker_name}",
+        f"Title: {content.title}",
+        f"Story: {content.story}",
+    ]
+    if content.price_confidence == "ok":
+        lines.append(f"Price in rupees: {content.price_low_inr} to {content.price_high_inr} "
+                     f"(confidence: ok, from {priced.matched} verified comparables)")
+        if priced.below_cost:
+            lines.append(f"Warning: these prices are below your cost floor of {priced.floor_inr}.")
+    else:
+        lines.append(f"Price in rupees: {content.price_low_inr} (confidence: "
+                     f"{content.price_confidence}: cost floor only, "
+                     "not enough verified comparables)")
+    if content.comps:
+        lines.append("Comparable prices:")
+        lines += [f"- {c.price_inr} rupees, {c.source_url}, seen {c.observed_at} "
+                  f"(archived: {c.archived_url})" for c in content.comps]
+    lines.append("Claims and where each comes from:")
+    for n, claim in enumerate(content.claims, start=1):
+        origin = "you said" if claim.source == ARTISAN_STATED else "seen in your photos"
+        lines.append(f'{n}. {claim.text} ({origin}: "{claim.evidence}")')
+    lines.append(f"Photos: {len(content.photos)}")
+    lines += [
+        "",
+        "What I see in your photos (approving confirms these): "
+        + (", ".join(reply.evidence.confirmed_attributes) or "nothing"),
+        "",
+        "Tamil summary (an aid for you only: not approved and not published):",
+        reply.draft.tamil_summary or "-",
+        "",
+        f"This request expires in {minutes:g} minutes.",
+    ]
+    return split_message("\n".join(lines))
+
+
+def split_message(text: str, limit: int = TELEGRAM_LIMIT) -> list[str]:
+    """Split on line breaks where possible, so that no message is over the limit."""
+    parts, current = [], ""
+    for line in text.split("\n"):
+        while len(line) > limit:
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(line[:limit])
+            line = line[limit:]
+        candidate = f"{current}\n{line}" if current else line
+        if len(candidate) > limit:
+            parts.append(current)
+            candidate = line
+        current = candidate
+    if current:
+        parts.append(current)
+    return parts
