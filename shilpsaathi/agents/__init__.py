@@ -46,6 +46,13 @@ class Draft(BaseModel):
     follow_up_question: str | None = None
     tamil_summary: str = ""
 
+    @field_validator("title")
+    @classmethod
+    def _not_blank(cls, title: str) -> str:
+        if not title.strip():
+            raise ValueError("the title must not be blank")
+        return title.strip()
+
     def listing_claims(self) -> tuple[Claim, ...]:
         return tuple(Claim(c.text, c.source, c.evidence) for c in self.claims)
 

@@ -96,6 +96,9 @@ def test_the_request_asks_for_json_and_treats_input_as_data():
     json.dumps({**DRAFT, "claims": [{"text": "It is red. It is GI.", "source": "IMAGE_OBSERVED",
                                      "evidence": "red"}]}),
     json.dumps({**DRAFT, "claims": [{"text": "x", "source": "GUESSED", "evidence": "x"}]}),
+    json.dumps({**DRAFT, "title": "   "}),
+    json.dumps({**DRAFT, "title": "\n\t"}),
+    json.dumps({**DRAFT, "claims": [{"text": "  ", "source": "IMAGE_OBSERVED", "evidence": "red"}]}),
 ])
 def test_an_invalid_reply_is_retried_once(bad):
     model, fake = gemini(bad, json.dumps(DRAFT))
