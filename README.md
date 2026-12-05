@@ -101,6 +101,15 @@ Other limits:
 - The Faithfulness Guard checks that listed evidence appears in the transcript or recorded photo observations. The artisan still needs to verify that each quote supports its claim and that the photo observations are accurate.
 - The demo listing and its price are made up. The price is not based on any market data.
 
+## Known limits
+
+- The title is checked only for blocked terms and for numbers the artisan did not say. Its other words are not traced to evidence.
+- A quote that exists in the transcript does not prove that it supports the claim it is attached to. The artisan has to check this in the read-back.
+- A number the artisan stated may be assigned to the wrong price field (for example hours taken as material cost). The read-back shows every price input so the artisan can catch this.
+- Numbers spoken or written as words ("six hours") are not recognised, so the bot asks for them again.
+- Intake sessions are kept in memory. A restart forgets open questions and the notes needed for Edit.
+- The Gemini integration has only been tested offline against a fake client. It has never been run against the live API.
+
 ## Demo
 
 [Link to demo video or live demo, if any]
