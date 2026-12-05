@@ -253,11 +253,15 @@ def build_application(
                         "Send the photos and the voice note again.")
             await context.bot.send_message(user_id, note)
         elif result.outcome == Outcome.REJECTED:
+            if intake is not None:
+                intake.end_edit(user_id, result.listing_id)
             await query.answer("Rejected")
             await context.bot.send_message(user_id, "Rejected. Nothing was published.")
         else:
             # Safe to repeat, so a second tap also finishes an interrupted publish.
             listing_id = gate.commit(result.version_id, result.approval_id)
+            if intake is not None:
+                intake.end_edit(user_id, listing_id)
             repeat = result.outcome == Outcome.ALREADY_APPROVED
             headline = "Already approved" if repeat else "Approved"
             await query.answer(headline)

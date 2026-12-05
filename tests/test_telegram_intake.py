@@ -13,7 +13,7 @@ from shilpsaathi.gate.service import State
 from shilpsaathi.intake import Intake
 
 from gate_helpers import ARTISAN, STRANGER, Clock, make_gate, raw_query
-from test_intake import ANSWER, BASE, COMPLETE, TRANSCRIPT, FakeModel, comps_file
+from test_intake import ANSWER, BASE, COMPLETE, SHORT, TRANSCRIPT, FakeModel, comps_file
 from test_telegram_bot import TOKEN, FakeTelegram
 
 BASE_URL = "https://shop.example.test"
@@ -102,7 +102,7 @@ def test_end_to_end_photo_and_voice_note_to_a_published_listing(tmp_path):
 
 
 def test_one_follow_up_answered_by_text(tmp_path):
-    bot = Bot(tmp_path, FakeModel([BASE, COMPLETE]))
+    bot = Bot(tmp_path, FakeModel([BASE, COMPLETE], transcripts=(SHORT,)))
     bot.photo()
 
     asked = bot.voice()
@@ -111,7 +111,7 @@ def test_one_follow_up_answered_by_text(tmp_path):
     answered = bot.say({"text": ANSWER})
 
     assert list(keyboard(answered.messages[-1])) == ["Approve", "Edit", "Reject"]
-    assert raw_query(bot.db, "SELECT transcript FROM evidence") == [(f"{TRANSCRIPT}\n{ANSWER}",)]
+    assert raw_query(bot.db, "SELECT transcript FROM evidence") == [(f"{SHORT}\n{ANSWER}",)]
 
 
 def test_edit_makes_a_new_version_that_must_be_approved_again(tmp_path):
@@ -161,7 +161,7 @@ def test_a_blocked_listing_lists_the_findings_and_sends_no_buttons(tmp_path):
 def test_a_long_read_back_is_split_with_the_buttons_on_the_last_message(tmp_path):
     long_claims = [{"text": f"I wove section {n} by hand.", "source": "ARTISAN_STATED",
                     "evidence": f"section {n} by hand"} for n in range(120)]
-    transcript = " ".join(f"I wove section {n} by hand." for n in range(120))
+    transcript = " ".join(f"I wove section {n} by hand." for n in range(120)) + f" {TRANSCRIPT}"
     bot = Bot(tmp_path, FakeModel([{**COMPLETE, "claims": long_claims}], transcripts=(transcript,)))
     bot.photo()
 
@@ -184,3 +184,16 @@ def test_text_with_no_open_question_is_still_echoed(tmp_path):
     bot = Bot(tmp_path, FakeModel([]))
 
     assert bot.say({"text": "hello"}).sent == ["You said: hello"]
+
+
+def test_a_decision_after_edit_ends_the_wait_for_a_change(tmp_path):
+    bot = Bot(tmp_path, FakeModel([COMPLETE]))
+    bot.photo()
+    buttons = keyboard(bot.voice().messages[-1])
+    bot.tap(buttons["Edit"])
+
+    bot.tap(buttons["Approve"])
+
+    assert bot.intake.waiting_for(ARTISAN) is None
+    assert bot.say({"text": "thanks"}).sent == ["You said: thanks"]
+    assert bot.gate.state(1) == State.COMMITTED

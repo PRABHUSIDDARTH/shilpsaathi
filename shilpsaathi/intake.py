@@ -5,6 +5,7 @@ the gate and must run where the gate's database connection lives.
 """
 
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,6 +21,7 @@ TELEGRAM_LIMIT = 4096
 _MIME = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".heic": "image/heic"}
 _MISSING = {"craft": "craft", "material": "material", "size_cm": "size in cm",
             "hours": "hours of work", "material_cost_inr": "material cost in rupees"}
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 
 
 @dataclass
@@ -50,6 +52,8 @@ class Reply:
     draft: Draft | None = None
     quote: Quote | None = None
     listing_id: int | None = None  # set when the reply edits an existing listing
+    labour_rate_inr: float = 0
+    overhead_inr: float = 0
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,12 @@ class Intake:
 
     def waiting_for(self, user: int) -> str | None:
         return self._session(user).waiting
+
+    def end_edit(self, user: int, listing_id: int) -> None:
+        """A decision on the listing ends any wait for a change to it."""
+        session = self._session(user)
+        if session.waiting == "edit" and session.last and session.last.listing_id == listing_id:
+            session.waiting = None
 
     def start_edit(self, user: int, listing_id: int) -> bool:
         """Only for the session's own latest listing: the notes for older ones are gone."""
@@ -122,11 +132,13 @@ class Intake:
             log.warning("intake failed: %s", error)
             return Reply("error", "I could not work on that just now. Please send it again.")
 
-        missing = draft.missing()
+        unsaid = _unsaid_numbers(draft, transcript)
+        missing = draft.missing() + unsaid
         if missing and session.waiting is None:
             session.transcript, session.attributes = transcript, attributes
             session.waiting = "follow_up"
-            return Reply("ask", draft.follow_up_question or _question(missing))
+            question = None if unsaid else draft.follow_up_question
+            return Reply("ask", question or _question(missing))
         if missing:
             names = ", ".join(_MISSING[name] for name in missing)
             if session.waiting == "edit":
@@ -152,7 +164,8 @@ class Intake:
         listing_id = session.last.listing_id if session.waiting == "edit" else None
         session.transcript, session.attributes = transcript, attributes
         return Reply("ready", content=content, evidence=evidence, draft=draft, quote=priced,
-                     listing_id=listing_id)
+                     listing_id=listing_id, labour_rate_inr=self._labour,
+                     overhead_inr=self._overhead)
 
     def submit(self, gate: Gate, user: int, reply: Reply) -> Submitted:
         """Draft (or edit), check, and send for approval if the guard passes."""
@@ -185,6 +198,23 @@ class Intake:
         return quote(comps, draft.craft, draft.material, draft.size_cm, floor)
 
 
+def _unsaid_numbers(draft: Draft, transcript: str) -> list[str]:
+    """Price inputs the model gave that the artisan never said. They count as missing.
+
+    Numbers spoken as words ("six hours") are not recognised, so they are asked for again.
+    """
+    said = set()
+    for number in _NUMBER.findall(transcript):
+        try:
+            said.add(float(number.replace(",", "")))
+        except ValueError:
+            pass
+    return [
+        name for name in ("size_cm", "hours", "material_cost_inr")
+        if getattr(draft, name) is not None and float(getattr(draft, name)) not in said
+    ]
+
+
 def _question(missing: list[str]) -> str:
     return "Please tell me: " + ", ".join(_MISSING[name] for name in missing) + "."
 
@@ -208,6 +238,13 @@ def read_back(reply: Reply, minutes: float) -> list[str]:
         lines.append(f"Price in rupees: {content.price_low_inr} (confidence: "
                      f"{content.price_confidence}: cost floor only, "
                      "not enough verified comparables)")
+    draft = reply.draft
+    lines.append(
+        f"Price inputs: craft {draft.craft}, material {draft.material}, size {draft.size_cm:g} cm, "
+        f"{draft.hours:g} hours at {reply.labour_rate_inr:g} rupees an hour (assumed rate), "
+        f"material {draft.material_cost_inr:g} rupees, overhead {reply.overhead_inr:g} rupees "
+        f"(assumed): cost floor {priced.floor_inr} rupees"
+    )
     if content.comps:
         lines.append("Comparable prices:")
         lines += [f"- {c.price_inr} rupees, {c.source_url}, seen {c.observed_at} "

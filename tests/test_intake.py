@@ -13,8 +13,9 @@ from gate_helpers import ARTISAN, make_gate
 
 # Everything below is synthetic test data, not a real artisan, clip or comparable.
 SHA = "a" * 64
-TRANSCRIPT = "I weave palm leaf baskets. This one is 30 cm wide."
+SHORT = "I weave palm leaf baskets. This one is 30 cm wide."
 ANSWER = "It took 6 hours and the leaf cost 120 rupees."
+TRANSCRIPT = f"{SHORT} {ANSWER}"
 BASE = {
     "title": "Palm leaf basket",
     "claims": [
@@ -111,7 +112,7 @@ def test_enough_comparables_give_a_band_with_citations(tmp_path):
 
 
 def test_one_follow_up_then_the_answer_is_added_to_the_transcript(tmp_path):
-    model = FakeModel([BASE, COMPLETE])
+    model = FakeModel([BASE, COMPLETE], transcripts=(SHORT,))
     intake = make_intake(tmp_path, model)
 
     first = intake.hear(ARTISAN, "M", audio=b"ogg", mime="audio/ogg")
@@ -121,13 +122,13 @@ def test_one_follow_up_then_the_answer_is_added_to_the_transcript(tmp_path):
     second = intake.hear(ARTISAN, "M", text=ANSWER)
 
     assert second.kind == "ready"
-    assert second.evidence.transcript == f"{TRANSCRIPT}\n{ANSWER}"
-    assert model.calls[-1] == ("draft", f"{TRANSCRIPT}\n{ANSWER}", ["round", "brown"])
+    assert second.evidence.transcript == f"{SHORT}\n{ANSWER}"
+    assert model.calls[-1] == ("draft", f"{SHORT}\n{ANSWER}", ["round", "brown"])
     assert [c[0] for c in model.calls].count("observe") == 1
 
 
 def test_never_a_second_follow_up_and_never_a_guessed_number(tmp_path):
-    intake = make_intake(tmp_path, FakeModel([BASE, BASE]))
+    intake = make_intake(tmp_path, FakeModel([BASE, BASE], transcripts=(SHORT,)))
     intake.hear(ARTISAN, "M", audio=b"ogg", mime="audio/ogg")
 
     reply = intake.hear(ARTISAN, "M", text="I don't know")
@@ -140,10 +141,34 @@ def test_never_a_second_follow_up_and_never_a_guessed_number(tmp_path):
 
 def test_zero_material_cost_is_a_stated_value(tmp_path):
     free = {**COMPLETE, "material_cost_inr": 0}
-    intake = make_intake(tmp_path, FakeModel([free]))
+    said = f"{SHORT} It took 6 hours and the leaf cost 0 rupees, I grow it."
+    intake = make_intake(tmp_path, FakeModel([free], transcripts=(said,)))
     reply = intake.hear(ARTISAN, "M", audio=b"o", mime="audio/ogg")
 
     assert reply.kind == "ready" and reply.content.price_low_inr == 360
+
+
+@pytest.mark.parametrize("guess", [
+    {"hours": 5}, {"material_cost_inr": 100}, {"size_cm": 25}, {"material_cost_inr": 0},
+])
+def test_a_number_the_artisan_did_not_say_counts_as_missing(tmp_path, guess):
+    model = FakeModel([{**COMPLETE, **guess}, {**COMPLETE, **guess}])
+    intake = make_intake(tmp_path, model)
+
+    first = intake.hear(ARTISAN, "M", audio=b"o", mime="audio/ogg")
+    assert first.kind == "ask" and first.content is None
+
+    second = intake.hear(ARTISAN, "M", text="I am not sure")
+    assert second.kind == "send_again" and second.content is None
+
+
+def test_a_stated_number_may_be_written_differently(tmp_path):
+    said = "I weave palm leaf baskets. It is 30.0 cm, took 6 hours, leaf cost 1,200 rupees."
+    model = FakeModel([{**COMPLETE, "material_cost_inr": 1200}], transcripts=(said,))
+
+    reply = make_intake(tmp_path, model).hear(ARTISAN, "M", audio=b"o", mime="audio/ogg")
+
+    assert reply.kind == "ready" and reply.content.price_low_inr == 1200 + 360
 
 
 def test_a_voice_note_without_photos_asks_for_photos(tmp_path):
@@ -220,6 +245,9 @@ def test_read_back_shows_every_published_field_and_labels_the_tamil_aid(tmp_path
     for comp in content.comps:
         assert comp.source_url in text and comp.observed_at in text and str(comp.price_inr) in text
     assert "round, brown" in text and "approving confirms" in text.lower()
+    assert ("Price inputs: craft basket, material palm leaf, size 30 cm, 6 hours at 60 rupees "
+            "an hour (assumed rate), material 120 rupees, overhead 0 rupees (assumed): "
+            "cost floor 480 rupees") in text
     assert "பனை ஓலை கூடை" in text and "not approved" in text.lower()
 
 
