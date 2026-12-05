@@ -143,7 +143,7 @@ def test_numbers_must_appear_in_the_respective_evidence():
 
 
 def test_planted_errors_and_clean_controls():
-    assert evaluate() == (10, 10, 0, 5)
+    assert evaluate() == (13, 13, 0, 5)
     result = subprocess.run(
         [sys.executable, "-m", "shilpsaathi.guard.eval"],
         cwd=ROOT, check=True, capture_output=True, text=True,

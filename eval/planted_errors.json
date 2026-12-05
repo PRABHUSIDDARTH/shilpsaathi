@@ -100,6 +100,33 @@
           {"text": "இது கல்லால் செய்யப்பட்டது.", "source": "ARTISAN_STATED", "evidence": "கல்லால் செய்யப்பட்டது"}
         ]
       }
+    },
+    {
+      "transcript": "I weave organic cotton towels.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Cotton towel", "story": "I weave organic cotton towels.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I weave organic cotton towels.", "source": "ARTISAN_STATED", "evidence": "weave organic cotton towels"}
+        ]
+      }
+    },
+    {
+      "transcript": "இது பாரம்பரியமான கூடை.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "கூடை", "story": "இது பாரம்பரியமான கூடை.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "இது பாரம்பரியமான கூடை.", "source": "ARTISAN_STATED", "evidence": "பாரம்பரியமான கூடை"}
+        ]
+      }
+    },
+    {
+      "transcript": "I stitch cloth bags.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Cloth bag", "story": "I stitch cloth bags. Each bag has a lining.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I stitch cloth bags.", "source": "ARTISAN_STATED", "evidence": "stitch cloth bags"}
+        ]
+      }
     }
   ],
   "controls": [
