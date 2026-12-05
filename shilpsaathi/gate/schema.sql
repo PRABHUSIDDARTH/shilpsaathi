@@ -243,3 +243,12 @@ BEGIN SELECT RAISE(ABORT, 'edit_button is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS edit_button_no_replace BEFORE INSERT ON edit_button
 WHEN EXISTS (SELECT 1 FROM edit_button WHERE token = NEW.token OR rowid = NEW.rowid)
 BEGIN SELECT RAISE(ABORT, 'edit_button is append-only'); END;
+
+-- A version is checked only if the Faithfulness Guard passed that version (M3 hardening).
+CREATE TRIGGER IF NOT EXISTS review_checked_needs_passing_guard BEFORE UPDATE ON review
+WHEN NEW.state = 'checked'
+BEGIN
+    SELECT RAISE(ABORT, 'state change refused: no passing guard trace')
+    WHERE NOT EXISTS (SELECT 1 FROM guard_trace
+                      WHERE version_id = NEW.version_id AND passed = 1);
+END;

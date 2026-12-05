@@ -210,6 +210,15 @@ class GateMachine(RuleBasedStateMachine):
             assert decided_at < expires_at
 
     @invariant()
+    def every_version_past_the_check_passed_the_guard(self):
+        unguarded = self.sql(
+            "SELECT r.version_id FROM review r WHERE r.state NOT IN ('drafted', 'blocked') "
+            "AND NOT EXISTS (SELECT 1 FROM guard_trace g "
+            "                WHERE g.version_id = r.version_id AND g.passed = 1)"
+        )
+        assert unguarded == []
+
+    @invariant()
     def expired_never_becomes_approved(self):
         self.expired |= {
             r[0] for r in self.sql("SELECT version_id FROM review WHERE state='expired'")

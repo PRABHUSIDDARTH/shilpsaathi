@@ -173,6 +173,54 @@ def test_a_trace_cannot_be_replaced_through_its_version(gate, db):
                       "VALUES (99, ?, 1, '[]', 0)", (version.version_id,))
 
 
+@pytest.mark.parametrize("trace", [None, 0])
+def test_the_database_refuses_checked_without_a_passing_trace(gate, db, trace):
+    version = gate.draft(ARTISAN, TRACED, EVIDENCE)
+    if trace is not None:
+        raw_query(db, "INSERT INTO guard_trace (version_id, passed, findings, at) "
+                      "VALUES (?, ?, '[]', 0)", (version.version_id, trace))
+
+    with pytest.raises(sqlite3.IntegrityError, match="state change refused: no passing guard"):
+        raw_query(db, "UPDATE review SET state = 'checked' WHERE version_id = ?",
+                  (version.version_id,))
+
+    assert gate.state(version.version_id) == State.DRAFTED
+    with pytest.raises(GateError):
+        gate.send_for_approval(version.version_id)
+
+
+def test_a_passing_trace_of_another_version_does_not_count(gate, db):
+    passed = gate.draft(ARTISAN, TRACED, EVIDENCE)
+    assert gate.check(passed.version_id) == State.CHECKED
+    other = gate.draft(ARTISAN, TRACED, EVIDENCE)
+
+    with pytest.raises(sqlite3.IntegrityError, match="no passing guard"):
+        raw_query(db, "UPDATE review SET state = 'checked' WHERE version_id = ?",
+                  (other.version_id,))
+
+
+def test_a_passing_trace_lets_the_database_accept_checked(gate, db):
+    # The control: the rule refuses only what lacks a passing trace.
+    version = gate.draft(ARTISAN, TRACED, EVIDENCE)
+    raw_query(db, "INSERT INTO guard_trace (version_id, passed, findings, at) "
+                  "VALUES (?, 1, '[]', 0)", (version.version_id,))
+
+    raw_query(db, "UPDATE review SET state = 'checked' WHERE version_id = ?", (version.version_id,))
+
+    assert gate.state(version.version_id) == State.CHECKED
+
+
+def test_an_existing_database_gains_the_guard_rule(db, clock):
+    make_gate(db, clock)
+    raw_query(db, "DROP TRIGGER review_checked_needs_passing_guard")  # as if made before it
+
+    version = make_gate(db, clock).draft(ARTISAN, TRACED, EVIDENCE)
+
+    with pytest.raises(sqlite3.IntegrityError, match="no passing guard"):
+        raw_query(db, "UPDATE review SET state = 'checked' WHERE version_id = ?",
+                  (version.version_id,))
+
+
 def test_an_existing_database_gains_the_new_tables(db, clock):
     make_gate(db, clock).draft(ARTISAN, CONTENT)
     raw_query(db, "DROP TABLE evidence")  # as if created before M3
