@@ -67,6 +67,21 @@ def test_blocked_terms_are_rejected_even_when_sourced(term, field):
     assert any("blocked term" in finding for finding in report.findings)
 
 
+@pytest.mark.parametrize("term", [
+    "ＧＩ", "G.I.", "g.i", "certi​fied", "certi­fied", "world class", "world–class",
+    "eco friendly", "BEST",
+])
+def test_blocked_terms_cannot_hide_behind_spelling(term):
+    text = f"I make {term} baskets."
+    report = check_listing(listing(Claim(text, ARTISAN_STATED, "I make")), Evidence("I make baskets"))
+    assert any("blocked term" in finding for finding in report.findings)
+
+
+def test_blocked_term_folding_keeps_whole_words():
+    claim = Claim("I use ginger dye.", ARTISAN_STATED, "ginger dye")
+    assert check_listing(listing(claim), Evidence("I use ginger dye")).passed
+
+
 def test_numbers_must_appear_in_the_respective_evidence():
     content = listing(
         Claim("The bowl is 12 cm.", ARTISAN_STATED, "112 cm"),

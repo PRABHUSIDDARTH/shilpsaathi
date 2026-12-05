@@ -32,8 +32,22 @@ def _normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", folded).split())
 
 
+_INITIAL = re.compile(r"(?<!\w)(\w)\.")
+
+
+def _term_form(text: str) -> str:
+    """Fold the spellings that hide a blocked term: width, invisible characters, dashes, G.I."""
+    text = unicodedata.normalize("NFKC", text).casefold()
+    text = "".join(
+        " " if unicodedata.category(char) == "Pd" else char
+        for char in text
+        if unicodedata.category(char) != "Cf"
+    )
+    return _normalize(_INITIAL.sub(r"\1", text))
+
+
 _BLOCKED_TERMS = tuple(
-    _normalize(term)
+    _term_form(term)
     for term in Path(__file__).with_name("blocked_terms.txt").read_text(encoding="utf-8").splitlines()
     if term.strip()
 )
@@ -91,7 +105,7 @@ def check_listing(content: ListingContent, evidence: Evidence) -> Report:
             findings.append(f"story sentence {index} does not match a claim")
 
     for field, text in fields:
-        normalized = _normalize(text)
+        normalized = _term_form(text)
         for term in _BLOCKED_TERMS:
             if _contains_words(normalized, term):
                 findings.append(f"{field} contains blocked term: {term}")
