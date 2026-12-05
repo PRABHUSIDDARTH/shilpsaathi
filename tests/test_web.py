@@ -200,6 +200,32 @@ def test_only_approved_photos_are_served_as_oriented_metadata_free_jpegs(gate, t
         assert client.get(f"{path}/photo/{index}").status_code == 404
 
 
+@pytest.mark.parametrize(("mode", "fmt", "ext"), [
+    ("RGBA", "PNG", "png"), ("LA", "PNG", "png"), ("P", "PNG", "png"), ("RGBA", "WEBP", "webp"),
+])
+def test_transparent_photos_are_flattened_onto_white(gate, tmp_path, mode, fmt, ext):
+    # Synthetic image: left half fully transparent black, right half opaque black.
+    image = Image.new("RGBA", (40, 20), (0, 0, 0, 0))
+    image.paste((0, 0, 0, 255), (20, 0, 40, 20))
+    if mode == "LA":
+        image = image.convert("LA")
+    elif mode == "P":
+        image = image.convert("P")
+        image.info["transparency"] = image.getpixel((0, 0))
+    original = BytesIO()
+    image.save(original, fmt, lossless=True) if fmt == "WEBP" else image.save(original, fmt)
+    stored = store_media(tmp_path, original.getvalue(), ext)
+    version, buttons = pending(gate, changed(photos=(stored.sha256,)))
+    gate.commit(version.version_id, gate.tap(buttons.approve, ARTISAN).approval_id)
+    client = TestClient(create_app(gate, media_dir=tmp_path))
+
+    response = client.get(f"/p/{version.listing_id}/photo/1")
+
+    with Image.open(BytesIO(response.content)) as published:
+        assert min(published.convert("RGB").getpixel((5, 10))) > 240
+        assert max(published.convert("RGB").getpixel((35, 10))) < 15
+
+
 def test_missing_or_undecodable_approved_photos_are_404(gate, tmp_path):
     corrupt = store_media(tmp_path, b"\xff\xd8\xffsynthetic corrupt JPEG", "jpg")
     version, buttons = pending(gate, changed(photos=(corrupt.sha256, "a" * 64)))

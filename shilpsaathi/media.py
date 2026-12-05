@@ -5,7 +5,13 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
+
+from PIL import Image, ImageOps
+from pillow_heif import register_heif_opener
+
+register_heif_opener(thumbnails=False)
 
 _EXTENSION = re.compile(r"[a-z0-9]{1,5}")
 _HEIF_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"mif1"}
@@ -56,3 +62,27 @@ def store_media(root: Path, data: bytes, ext: str) -> StoredMedia:
             Path(temp_name).unlink(missing_ok=True)
 
     return StoredMedia(sha256=digest, path=path, size=len(data))
+
+
+def jpeg_copy(data: bytes, max_side: int) -> bytes | None:
+    """An oriented, resized JPEG of the pixels only: no metadata, transparency on white.
+
+    Returns None if the bytes are not a supported image. The original is not touched.
+    """
+    try:
+        with Image.open(BytesIO(data), formats=("JPEG", "PNG", "WEBP", "HEIF")) as image:
+            oriented = ImageOps.exif_transpose(image)
+            if "A" in oriented.getbands() or "transparency" in oriented.info:
+                rgba = oriented.convert("RGBA")
+                pixels = Image.new("RGBA", rgba.size, "white")
+                pixels.alpha_composite(rgba)
+                pixels = pixels.convert("RGB")
+            else:
+                pixels = oriented.convert("RGB")
+            pixels.thumbnail((max_side, max_side))
+            pixels.info.clear()
+            output = BytesIO()
+            pixels.save(output, "JPEG")
+            return output.getvalue()
+    except (OSError, ValueError, SyntaxError, RuntimeError, EOFError, Image.DecompressionBombError):
+        return None
