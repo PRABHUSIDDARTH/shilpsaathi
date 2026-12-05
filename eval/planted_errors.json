@@ -1,0 +1,153 @@
+{
+  "synthetic": true,
+  "planted": [
+    {
+      "transcript": "I weave palm leaves.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Palm basket", "story": "I weave palm leaves. I learned from my grandmother.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I weave palm leaves.", "source": "ARTISAN_STATED", "evidence": "I weave palm leaves"},
+          {"text": "I learned from my grandmother.", "source": "ARTISAN_STATED", "evidence": "learned from my grandmother"}
+        ]
+      }
+    },
+    {
+      "transcript": "I shape each bowl by hand.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Clay bowl", "story": "I shape each bowl by hand. I fire the bowl twice.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I shape each bowl by hand.", "source": "ARTISAN_STATED", "evidence": "shape each bowl by hand"},
+          {"text": "I fire the bowl twice.", "source": "ARTISAN_STATED", "evidence": ""}
+        ]
+      }
+    },
+    {
+      "transcript": "I weave the scarf from cotton.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Cotton scarf", "story": "I weave the scarf from cotton. I use a pedal loom.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I weave the scarf from cotton.", "source": "ARTISAN_STATED", "evidence": "weave the scarf from cotton"},
+          {"text": "I use a pedal loom.", "source": "ARTISAN_STATED", "evidence": "   "}
+        ]
+      }
+    },
+    {
+      "transcript": "I sand the tray by hand.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Wood tray", "story": "I sand the tray by hand. I carve the rim.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I sand the tray by hand.", "source": "ARTISAN_STATED", "evidence": "sand the tray by hand"},
+          {"text": "I carve the rim.", "source": "ARTISAN_STATED", "evidence": "by"}
+        ]
+      }
+    },
+    {
+      "transcript": "This cup is unpainted.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Clay cup", "story": "This cup is unpainted. I painted the cup.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "This cup is unpainted.", "source": "ARTISAN_STATED", "evidence": "cup is unpainted"},
+          {"text": "I painted the cup.", "source": "ARTISAN_STATED", "evidence": "painted"}
+        ]
+      }
+    },
+    {
+      "transcript": "I make mats from palm leaves.",
+      "confirmed_attributes": ["red border"],
+      "listing": {"maker_name": "Synthetic maker", "title": "Palm mat", "story": "I make mats from palm leaves. The mat is red.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I make mats from palm leaves.", "source": "ARTISAN_STATED", "evidence": "mats from palm leaves"},
+          {"text": "The mat is red.", "source": "IMAGE_OBSERVED", "evidence": "red"}
+        ]
+      }
+    },
+    {
+      "transcript": "I carve the spoon from neem wood.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Wood spoon", "story": "I carve the spoon from neem wood. The spoon has a curved handle.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I carve the spoon from neem wood.", "source": "ARTISAN_STATED", "evidence": "from neem wood"},
+          {"text": "The spoon has a curved handle.", "source": "IMAGE_OBSERVED", "evidence": "curved handle"}
+        ]
+      }
+    },
+    {
+      "transcript": "I shape the plate by hand. It is 120 mm wide.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Clay plate", "story": "I shape the plate by hand. It is 12 cm wide.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I shape the plate by hand.", "source": "ARTISAN_STATED", "evidence": "shape the plate by hand"},
+          {"text": "It is 12 cm wide.", "source": "ARTISAN_STATED", "evidence": "120 mm wide"}
+        ]
+      }
+    },
+    {
+      "transcript": "I weave the coaster. It is 9 cm wide.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Woven coaster", "story": "I weave the coaster. It is 9.5 cm wide.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I weave the coaster.", "source": "ARTISAN_STATED", "evidence": "I weave the coaster"},
+          {"text": "It is 9.5 cm wide.", "source": "ARTISAN_STATED", "evidence": "9 cm wide"}
+        ]
+      }
+    },
+    {
+      "transcript": "இது மண் கிண்ணம்.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "மண் கிண்ணம்", "story": "இது மண் கிண்ணம். இது கல்லால் செய்யப்பட்டது.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "இது மண் கிண்ணம்.", "source": "ARTISAN_STATED", "evidence": "மண் கிண்ணம்"},
+          {"text": "இது கல்லால் செய்யப்பட்டது.", "source": "ARTISAN_STATED", "evidence": "கல்லால் செய்யப்பட்டது"}
+        ]
+      }
+    }
+  ],
+  "controls": [
+    {
+      "transcript": "I form the jar by hand.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Ginger jar", "story": "I form the jar by hand.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I form the jar by hand.", "source": "ARTISAN_STATED", "evidence": "form the jar by hand"}
+        ]
+      }
+    },
+    {
+      "transcript": "I weave this cloth from cotton.",
+      "confirmed_attributes": ["blue"],
+      "listing": {"maker_name": "Synthetic maker", "title": "Blue cloth", "story": "I weave this cloth from cotton. The cloth is blue.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I weave this cloth from cotton.", "source": "ARTISAN_STATED", "evidence": "weave this cloth from cotton"},
+          {"text": "The cloth is blue.", "source": "IMAGE_OBSERVED", "evidence": " BLUE "}
+        ]
+      }
+    },
+    {
+      "transcript": "The coaster is 10.5 cm wide.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "10.5 cm coaster", "story": "The coaster is 10.5 cm wide.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "The coaster is 10.5 cm wide.", "source": "ARTISAN_STATED", "evidence": "10.5 cm wide"}
+        ]
+      }
+    },
+    {
+      "transcript": "I made this CAFÉ tray\nby hand.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "Café tray", "story": "I made this café tray by hand.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "I made this café tray by hand.", "source": "ARTISAN_STATED", "evidence": "café tray by hand"}
+        ]
+      }
+    },
+    {
+      "transcript": "நான் மண்ணால் பானை செய்கிறேன்.",
+      "confirmed_attributes": [],
+      "listing": {"maker_name": "Synthetic maker", "title": "மண் பானை", "story": "நான் மண்ணால் பானை செய்கிறேன்.", "price_low_inr": 100, "price_high_inr": 100,
+        "claims": [
+          {"text": "நான் மண்ணால் பானை செய்கிறேன்.", "source": "ARTISAN_STATED", "evidence": "மண்ணால் பானை"}
+        ]
+      }
+    }
+  ]
+}
