@@ -67,13 +67,18 @@ _BLOCKED_TERMS = tuple(
 )
 
 
-def _words(text: str) -> list[str]:
-    return "".join(char if _word_character(char) else " " for char in text).split()
+def _phrases(text: str) -> list[list[str]]:
+    """The words of each stretch between punctuation, so a term never spans two sentences."""
+    marked = "".join(
+        char if _word_character(char) or char.isspace() else "|" for char in text
+    )
+    return [piece.split() for piece in marked.split("|")]
 
 
 def _word_matches(word: str, stem: str, any_ending: bool) -> bool:
     if any_ending:
-        return word.startswith(stem)
+        # Tamil sandhi changes a final pulli or u: அசல் -> அசலான, குறியீடு -> குறியீட்டுடன்.
+        return word.startswith(stem[:-1] if stem.endswith(("\u0bcd", "\u0bc1")) else stem)
     if stem.isascii() and len(stem) > 2:  # short words such as GI only match whole
         return any(word == stem + ending for ending in _SUFFIXES)
     return word == stem
@@ -141,9 +146,9 @@ def check_listing(content: ListingContent, evidence: Evidence) -> Report:
             findings.append(f"story sentence {index} does not match a claim")
 
     for field, text in fields:
-        words = _words(_term_form(text))
+        phrases = _phrases(_term_form(text))
         for name, term in _BLOCKED_TERMS:
-            if _contains_term(words, term):
+            if any(_contains_term(words, term) for words in phrases):
                 findings.append(f"{field} contains blocked term: {name}")
     for number in _missing_numbers(content.title, transcript):
         findings.append(f"title number {number} is missing from the transcript")

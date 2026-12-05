@@ -81,7 +81,7 @@ def test_blocked_terms_cannot_hide_behind_spelling(term):
     "natural dyes", "organically", "certification", "certificated", "authenticity",
     "heritages", "bestselling", "royally", "handloom-marked", "dyed naturally",
     "naturally dyed", "Silk-Marked", "பாரம்பரியமான", "பாரம்பரியம்", "பழமையானது",
-    "இயற்கைச் சாயங்கள்", "சான்றளிக்கப்பட்டது",
+    "இயற்கைச் சாயங்கள்", "சான்றளிக்கப்பட்டது", "புவிசார் குறியீட்டுடன்", "அசலான",
 ])
 def test_inflected_blocked_terms_are_rejected(term):
     text = f"I make {term} baskets."
@@ -92,11 +92,20 @@ def test_inflected_blocked_terms_are_rejected(term):
 @pytest.mark.parametrize("word", [
     "ginger", "gift", "girl", "giant", "bestow", "Gita", "dyer", "naturalist",
     "அரசு",  # government, not "royal"
+    "hand-dyed natural cotton",
 ])
 def test_innocent_words_are_not_blocked(word):
     text = f"I make {word} baskets."
     claim = Claim(text, ARTISAN_STATED, f"I make {word} baskets")
     report = check_listing(listing(claim, title="Basket"), Evidence(text))
+    assert report.passed, report.findings
+
+
+def test_a_term_does_not_join_words_from_two_sentences():
+    claims = (Claim("The cotton is natural.", ARTISAN_STATED, "cotton is natural"),
+              Claim("Dyed by hand.", ARTISAN_STATED, "Dyed by hand"))
+    report = check_listing(listing(*claims, title="Saree"),
+                           Evidence("The cotton is natural. Dyed by hand."))
     assert report.passed, report.findings
 
 
