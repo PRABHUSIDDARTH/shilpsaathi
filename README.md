@@ -15,13 +15,9 @@ Artisans sell mostly through traders and local fairs. Listing online needs photo
 
 ## What ShilpSaathi does
 
-The artisan's whole product is **one voice note and two taps**. No app, no forms, no typing.
-
-1. **Send** photos and a voice note in your own language on a chat app.
-2. **Tap** to approve the ready listing: a faithful description, the maker's story, and a fair price band.
-3. **Tap** to approve, edit or decline each buyer proposal.
-
-Buyers post a requirement. A matching agent shortlists artisans and drafts a proposal. Nothing reaches the buyer until the artisan approves.
+1. **Send** product photos and a Tamil or English voice note on Telegram.
+2. **Review** the maker's story, claim evidence and price. Reply if the bot asks for missing details.
+3. **Approve**, **Edit** or **Reject** the listing. Approval gives you a public page with a QR code and a link to the approval audit.
 
 ## Design principles
 
@@ -35,12 +31,12 @@ Buyers post a requirement. A matching agent shortlists artisans and drafts a pro
 
 ```
 Artisan (voice + photos)
-   -> Channel adapter (WhatsApp / Telegram)
-   -> Orchestrator (state machine)
-   -> Agents: Intake, Vision, Story, Pricing, Matching, Negotiation
+   -> Telegram
+   -> Gemini transcription, photo observations and story draft
+   -> Cost floor and comparables check
    -> Faithfulness Guard
-   -> Approval Gate -> Artisan taps Approve / Edit / Decline
-   -> Published to buyer feed + story page (QR)
+   -> Approval Gate -> Artisan taps Approve / Edit / Reject
+   -> Published listing page (QR and approval audit)
 ```
 
 Full design, data model, flows and evaluation plan: [ARCHITECTURE.md](./Architecture.md)
@@ -49,41 +45,44 @@ Full design, data model, flows and evaluation plan: [ARCHITECTURE.md](./Architec
 
 | Area | Prototype status |
 |---|---|
-| Voice and photo intake | Real |
+| Voice and photo intake | Telegram intake and Gemini integration are implemented. Offline tests use a fake model. |
 | Faithfulness Guard with claim trace | Real |
-| Pricing logic with cited comparables | Real logic, **seed data** |
+| Pricing logic with cited comparables | Implemented. With the shipped CSV, listings show the cost floor with low confidence. |
 | Approval Gate and audit log | Real |
-| Story page with QR | Real |
-| Buyer feed and requirement-to-proposal flow | Real, minimal |
-| Market comparables | **Simulated** (curated seed set) |
-| Artisans and buyers | **Simulated** (test personas) |
+| Story page with QR | Real. Photos are resized and re-encoded as JPEGs without metadata. |
+| Buyer feed, matching and proposals | Not built |
+| Market comparables | None verified yet. `data/comps.csv` contains only its header. |
+| Artisans | Test personas only |
+| `/demo` listing and prices | Simulated |
 | Open-network listing, UPI payments, logistics | Not built (roadmap) |
-
-We make no claim of real-world income uplift. All numbers shown in the demo are prototype measurements on seed data.
 
 ## Tech stack
 
-Multimodal LLM with schema-constrained outputs, Indic speech-to-text and text-to-speech, FastAPI orchestrator with a state machine, Postgres with pgvector, object storage, chat-channel adapter. [Edit to match what you actually built.]
+Python 3.12, python-telegram-bot, Gemini, FastAPI with Jinja2, SQLite with SQLAlchemy, local media storage, Pillow with pillow-heif, and qrcode.
 
 ## Run locally
 
-Current stage (M1): the approval gate, run on one made-up listing with no AI. The bot sends the listing with Approve and Reject buttons, and an approved listing appears at `/p/{id}`. The bot also still echoes text and stores photos and voice notes with their sha256 hashes. Send photos normally (Telegram compresses them). You can also send a JPEG, PNG, WebP or HEIC image as a file (up to 20 MB) to keep the original. There is no Edit button yet (M2); edits are handled and tested in the gate code only. Needs [uv](https://docs.astral.sh/uv/).
+Use Python 3.12 and [uv](https://docs.astral.sh/uv/). The live intake flow needs Telegram and Gemini access.
 
-1. Create a `.env` file using the variable names in [.env.example](./.env.example). Set `TELEGRAM_BOT_TOKEN` (from @BotFather).
-2. Start the bot:
+1. Run `uv sync`. Create a local `.env` using the variable names in [.env.example](./.env.example). Set `TELEGRAM_BOT_TOKEN` from @BotFather and `GEMINI_API_KEY` for AI intake. Set `LABOUR_RATE_INR` and `OVERHEAD_INR` to the amounts agreed with the artisan. The supplied defaults are assumptions.
+2. Start the bot.
    ```
    uv run python -m shilpsaathi.channel.telegram_bot
    ```
-3. Message the bot. It replies with your Telegram user ID. Add that ID to `ARTISAN_TELEGRAM_IDS` and restart.
-4. In a second terminal, start the listing pages (they do not need the bot token):
+3. Message the bot while the allowlist is empty. It replies privately with your Telegram user ID. Add it to `ARTISAN_TELEGRAM_IDS` in `.env` and restart the bot.
+4. In a second terminal, start the web server. Both processes use the same `DB_PATH` and `MEDIA_DIR`.
    ```
    uv run python -m shilpsaathi.web.app
    ```
-5. Send `/demo` to the bot and tap **Approve**. Open the link it sends. The default link works only on the computer running the web server.
+5. Send photos of an item you own or have permission to photograph. Telegram compresses ordinary photos. Send JPEG, PNG, WebP or HEIC as a file (up to 20 MB) to retain the original. Then send a Tamil or English voice note with the craft, material, size in centimetres, hours worked, material cost in rupees and the details you want buyers to know. Speak the measurements and costs clearly. If the bot asks for details, reply once with the missing information, using digits for numbers in a text reply.
+6. Check the bot's read-back. Tap **Edit** and send a correction to get a new draft, **Reject** to decline, or **Approve** to publish the version you reviewed.
+7. Open the link from the bot. Check the maker name, story, price, claim trace, photos and QR code. Open **View approval audit** to see the versions, events, approval times and hashes.
 
-Files are saved to `var/media/` and the gate database to `var/shilpsaathi.db` (both git-ignored). Use test personas only. To try expiry, set `APPROVAL_TTL_MINUTES=1`, restart the bot, send `/demo` and wait over a minute before tapping.
+The default link works on the computer running the web server. To scan the QR from another device through a tunnel, point the tunnel at `http://127.0.0.1:8000`, set `PUBLIC_BASE_URL` to its public HTTPS address and restart both processes. Use test personas and remember that a published listing and its audit are public.
 
-Run the tests with `uv run pytest`.
+For a gate demo without Gemini, leave `GEMINI_API_KEY` empty, send `/demo` and tap **Approve**. To check expiry, set `APPROVAL_TTL_MINUTES=1`, restart the bot, send `/demo` and wait over a minute before tapping.
+
+By default, originals are saved to `var/media/` and the gate database to `var/shilpsaathi.db`. Both paths are git-ignored. Run the offline tests with `.venv/bin/python -m pytest -q`.
 
 ## The approval gate: what it guarantees and what it does not
 
@@ -99,7 +98,7 @@ The gate is in [`shilpsaathi/gate/`](./shilpsaathi/gate/). Within the applicatio
 Other limits:
 
 - The gate trusts the user ID that Telegram reports. Anyone who can use the artisan's Telegram account can approve.
-- The check step before approval passes every listing. The Faithfulness Guard is not built yet (M3).
+- The Faithfulness Guard checks that listed evidence appears in the transcript or recorded photo observations. The artisan still needs to verify that each quote supports its claim and that the photo observations are accurate.
 - The demo listing and its price are made up. The price is not based on any market data.
 
 ## Demo

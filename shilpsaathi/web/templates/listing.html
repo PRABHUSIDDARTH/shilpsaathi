@@ -3,19 +3,68 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ listing.title }} by {{ listing.maker_name }}</title>
+  <title>{{ listing.maker_name }} · {{ listing.title }}</title>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; line-height: 1.5; }
     .story { white-space: pre-wrap; }
-    .demo { border: 1px solid; padding: .5rem .75rem; font-size: .9rem; }
+    .notice { border: 1px solid; padding: .5rem .75rem; font-size: .9rem; }
     h1, h2, p { overflow-wrap: anywhere; }
+    img { display: block; max-width: 100%; height: auto; margin-block: .75rem; }
+    .photos img { width: 100%; }
   </style>
 </head>
 <body>
-  <p class="demo">Demo data: this is not a real listing, maker or price.</p>
-  <h1>{{ listing.maker_name }}</h1>
-  <h2>{{ listing.title }}</h2>
-  <p class="story">{{ listing.story }}</p>
-  <p>Price: ₹{{ listing.price_low_inr }} to ₹{{ listing.price_high_inr }}</p>
+  <main>
+    <h1>{{ listing.maker_name }}</h1>
+    <h2>{{ listing.title }}</h2>
+    <p class="story">{{ listing.story }}</p>
+    {% if listing.price_confidence == "low" %}
+      <p>₹{{ listing.price_low_inr }} (cost floor, low confidence: not enough verified comparables)</p>
+    {% elif listing.price_low_inr == listing.price_high_inr %}
+      <p>Price: ₹{{ listing.price_low_inr }}</p>
+    {% else %}
+      <p>Price: ₹{{ listing.price_low_inr }} to ₹{{ listing.price_high_inr }}</p>
+    {% endif %}
+    {% if listing.price_confidence == "demo" %}
+      <p class="notice">Demo data: this is not a real listing, maker or price.</p>
+    {% else %}
+      <p class="notice">Prototype: test persona</p>
+    {% endif %}
+    {% if listing.comps %}
+      <h2>Cited comparables</h2>
+      <ul>
+        {% for comp in listing.comps %}
+          <li>
+            ₹{{ comp.price_inr }} · Observed {{ comp.observed_at }}
+            {% if comp.source_url.startswith(("https://", "http://")) %}
+              · <a href="{{ comp.source_url }}">Source</a>
+            {% endif %}
+            {% if comp.archived_url.startswith(("https://", "http://")) %}
+              · <a href="{{ comp.archived_url }}">Archive</a>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% if listing.claims %}
+      <h2>Why this listing is trustworthy</h2>
+      <dl>
+        {% for claim in listing.claims %}
+          <dt>{{ claim.text }}</dt>
+          <dd>{{ "Artisan stated" if claim.source == "ARTISAN_STATED" else "Image observed" }} · <q>{{ claim.evidence }}</q></dd>
+        {% endfor %}
+      </dl>
+    {% endif %}
+    {% if listing.photos %}
+      <section class="photos">
+        <h2>Photos</h2>
+        {% for digest in listing.photos %}
+          <img src="{{ path }}/photo/{{ loop.index }}" alt="{{ listing.title }}, photo {{ loop.index }}" loading="lazy">
+        {% endfor %}
+      </section>
+    {% endif %}
+    <img src="data:image/svg+xml;base64,{{ qr }}" width="160" height="160" alt="QR code for this listing">
+    <p><a href="{{ path }}/audit">View approval audit</a></p>
+  </main>
 </body>
 </html>

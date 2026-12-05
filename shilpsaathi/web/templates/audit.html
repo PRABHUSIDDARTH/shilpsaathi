@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Listing approval audit</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; line-height: 1.5; }
+    li { margin-block: .5rem; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    <p><a href="{{ path }}">Back to listing</a></p>
+    <h1>Listing approval audit</h1>
+    <h2>Versions</h2>
+    <ul>
+      {% for version in versions %}
+        <li>
+          Version {{ version.version }} · {{ version.state }}
+          {% if version.approved_at is not none %}
+            <dl>
+              <dt>Approval time (UTC)</dt>
+              <dd><time>{{ utc_time(version.approved_at) }}</time></dd>
+              <dt>Content hash (SHA-256)</dt>
+              <dd><code>{{ version.content_hash }}</code></dd>
+            </dl>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    <h2>Events</h2>
+    <ol>
+      {% for version, action, actor, at in events %}
+        <li><time>{{ at }}</time> · Version {{ version }} · {{ actor }} · {{ action }}</li>
+      {% endfor %}
+    </ol>
+  </main>
+</body>
+</html>

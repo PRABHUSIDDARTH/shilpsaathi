@@ -5,6 +5,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+DEFAULT_MEDIA_DIR = Path("var/media")
+
 
 class ConfigError(Exception):
     pass
@@ -31,6 +33,17 @@ def database_path(env: Mapping[str, str]) -> Path:
     return Path(env.get("DB_PATH", "").strip() or Config.db_path)
 
 
+def media_path(env: Mapping[str, str]) -> Path:
+    return Path(env.get("MEDIA_DIR", "").strip() or DEFAULT_MEDIA_DIR)
+
+
+def public_url(env: Mapping[str, str]) -> str:
+    url = env.get("PUBLIC_BASE_URL", "").strip().rstrip("/") or Config.public_base_url
+    if not url.startswith(("http://", "https://")):
+        raise ConfigError("PUBLIC_BASE_URL must start with http:// or https://.")
+    return url
+
+
 def load_config(env: Mapping[str, str]) -> Config:
     token = env.get("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
@@ -44,10 +57,8 @@ def load_config(env: Mapping[str, str]) -> Config:
             "ARTISAN_TELEGRAM_IDS must be comma-separated numbers. See .env.example."
         ) from None
 
-    media_dir = Path(env.get("MEDIA_DIR", "").strip() or "var/media")
-    base_url = env.get("PUBLIC_BASE_URL", "").strip().rstrip("/") or Config.public_base_url
-    if not base_url.startswith(("http://", "https://")):
-        raise ConfigError("PUBLIC_BASE_URL must start with http:// or https://.")
+    media_dir = media_path(env)
+    base_url = public_url(env)
 
     raw_ttl = env.get("APPROVAL_TTL_MINUTES", "").strip()
     try:

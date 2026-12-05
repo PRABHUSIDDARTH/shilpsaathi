@@ -82,6 +82,14 @@ class AuditEntry:
     at: float
 
 
+@dataclass(frozen=True)
+class AuditVersion:
+    version: int
+    state: State
+    approved_at: float | None
+    content_hash: str | None
+
+
 NO_EVIDENCE = "no evidence was recorded for this version"
 
 
@@ -399,6 +407,21 @@ class Gate:
                 {"l": listing_id},
             ).scalar()
         return None if snapshot is None else ListingContent.from_canonical(snapshot)
+
+    def audit_versions(self, listing_id: int) -> list[AuditVersion]:
+        """Version states, with approval details for published versions only."""
+        with self.engine.begin() as db:
+            rows = db.execute(
+                text(
+                    "SELECT v.version, r.state, a.decided_at, p.content_hash "
+                    "FROM listing_version v JOIN review r ON r.version_id = v.id "
+                    "LEFT JOIN published p ON p.version_id = v.id "
+                    "LEFT JOIN approval a ON a.id = p.approval_id "
+                    "WHERE v.listing_id = :l ORDER BY v.version"
+                ),
+                {"l": listing_id},
+            ).all()
+        return [AuditVersion(version, State(state), at, digest) for version, state, at, digest in rows]
 
     # Internal
 
