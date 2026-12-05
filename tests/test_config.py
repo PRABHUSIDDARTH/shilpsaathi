@@ -90,3 +90,36 @@ def test_public_base_url_must_be_a_web_address(bad):
 def test_the_web_page_finds_the_database_without_a_bot_token():
     assert database_path({}) == Path("var/shilpsaathi.db")
     assert database_path({"DB_PATH": "x.db"}) == Path("x.db")
+
+
+GEMINI_KEY = "AIza-FAKE-gemini-key"
+
+
+def test_ai_settings_default_to_off_and_documented_assumptions():
+    config = load_config({"TELEGRAM_BOT_TOKEN": TOKEN})
+
+    assert config.gemini_api_key == ""
+    assert config.gemini_model == "gemini-2.5-flash"
+    assert config.comps_path == Path("data/comps.csv")
+    assert (config.labour_rate_inr, config.overhead_inr) == (60, 0)
+
+
+def test_ai_settings_can_be_changed_and_the_key_stays_hidden():
+    config = load_config({
+        "TELEGRAM_BOT_TOKEN": TOKEN, "GEMINI_API_KEY": f" {GEMINI_KEY} ",
+        "GEMINI_MODEL": "gemini-x", "COMPS_PATH": "c.csv",
+        "LABOUR_RATE_INR": "75.5", "OVERHEAD_INR": "20",
+    })
+
+    assert config.gemini_api_key == GEMINI_KEY and GEMINI_KEY not in repr(config)
+    assert (config.gemini_model, config.comps_path) == ("gemini-x", Path("c.csv"))
+    assert (config.labour_rate_inr, config.overhead_inr) == (75.5, 20)
+
+
+@pytest.mark.parametrize("name", ["LABOUR_RATE_INR", "OVERHEAD_INR"])
+@pytest.mark.parametrize("bad", ["-1", "lots", "nan", "inf", GEMINI_KEY])
+def test_cost_settings_must_be_non_negative_numbers(name, bad):
+    with pytest.raises(ConfigError, match=name) as caught:
+        load_config({"TELEGRAM_BOT_TOKEN": TOKEN, name: bad})
+
+    assert bad not in str(caught.value) and caught.value.__cause__ is None

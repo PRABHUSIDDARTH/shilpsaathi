@@ -79,6 +79,11 @@ def _missing_numbers(text: str, evidence: str) -> list[str]:
     return sorted(set(_NUMBER.findall(text)) - present)
 
 
+def sentence_count(text: str) -> int:
+    """How many sentences the guard sees in the text."""
+    return sum(1 for part in _SENTENCE_BREAK.split(text) if _sentence_text(part))
+
+
 def check_listing(content: ListingContent, evidence: Evidence) -> Report:
     transcript = _normalize(evidence.transcript)
     attributes = {_normalize(attribute) for attribute in evidence.confirmed_attributes}

@@ -58,19 +58,24 @@ log = logging.getLogger(__name__)
 
 
 class _RedactingFormatter(logging.Formatter):
-    """Removes the bot token from the final log line, tracebacks included."""
+    """Removes the bot token and API keys from the final log line, tracebacks included."""
 
-    def __init__(self, secret: str):
+    def __init__(self, secrets: tuple[str, ...]):
         super().__init__("%(asctime)s %(levelname)s %(name)s: %(message)s")
-        self._secret = secret
+        self._secrets = tuple(secret for secret in secrets if secret)
 
     def format(self, record: logging.LogRecord) -> str:
-        return super().format(record).replace(self._secret, "<redacted>")
+        line = super().format(record)
+        for secret in self._secrets:
+            line = line.replace(secret, "<redacted>")
+        return line
 
 
-def configure_logging(token: str, stream: TextIO | None = None) -> None:
+def configure_logging(
+    token: str, stream: TextIO | None = None, secrets: tuple[str, ...] = ()
+) -> None:
     handler = logging.StreamHandler(stream or sys.stderr)
-    handler.setFormatter(_RedactingFormatter(token))
+    handler.setFormatter(_RedactingFormatter((token, *secrets)))
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
     # httpx logs every request URL at INFO, and Bot API URLs contain the token.
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -243,7 +248,7 @@ def main() -> None:
         media_dir=PROJECT_ROOT / config.media_dir,
         db_path=PROJECT_ROOT / config.db_path,
     )
-    configure_logging(config.telegram_bot_token)
+    configure_logging(config.telegram_bot_token, secrets=(config.gemini_api_key,))
     if not config.artisan_ids:
         log.warning("ARTISAN_TELEGRAM_IDS is empty: nothing will be stored")
     gate = Gate(open_database(config.db_path), ttl_seconds=config.approval_ttl_minutes * 60)
