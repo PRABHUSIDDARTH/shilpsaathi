@@ -26,7 +26,7 @@
 | Web | FastAPI with Jinja2. The server renders `/p/{id}` and the audit-log view. `qrcode` generates the QR. |
 | Data | SQLite through SQLAlchemy 2, with `PRAGMA foreign_keys=ON`. SQL triggers enforce the gate invariants. Media is stored on local disk with a sha256 hash. |
 | LLM | **Gemini**, using a Google AI Studio free-tier key. It handles vision, fact extraction and the story, with JSON-schema-constrained output validated by Pydantic. |
-| Speech-to-text | Chosen by a spike on D4: Gemini audio against Whisper-large-v3 on Groq's free tier, scored by word error rate (WER) on our own Tamil clips. `ffmpeg` converts Telegram's OGG/Opus voice notes. |
+| Speech-to-text | **Spike cut.** The code sends the OGG voice note to Gemini audio, never yet run live. Whisper, WER scoring and `ffmpeg` conversion are not built. |
 | Images | Input: normal Telegram photos by default (compressed by Telegram). Images sent as files (JPEG, PNG, WebP or HEIC, up to 20 MB) are also accepted, and those originals are kept. Every stored file is kept unchanged. Pillow makes non-generative edits to copies only: auto-orient, crop and resize. Originals sent as files can carry EXIF data, including GPS location, so **never publish a stored file directly**: publish a re-encoded copy with metadata removed. HEIC needs an extra decoder (for example `pillow-heif`). |
 | Demo hosting | Runs locally. A `cloudflared` quick tunnel, which needs no account, gives a public link to `/p/{id}`. |
 
@@ -52,11 +52,11 @@ Effort is in person-days (pd). Every milestone ends with something that runs.
 | # | Milestone | Runnable result | Effort |
 |---|---|---|---|
 | M0 ✅ | **Done 26 Nov** (live photo and voice note test passed; CI has not run yet because nothing is pushed). Skeleton: `.gitignore` and `.env.example` committed before any key exists, CI, and a Telegram echo bot that stores photos and voice notes | Send a photo and a voice note; the bot confirms both are stored with their hashes | 0.5 |
-| **M1** | **Approval gate first, using fakes.** A hardcoded listing goes Drafted → Checked → Pending → Approve button → Approved → Committed, and is published at `/p/{id}`. All gate tests in §3.1 are written in this milestone. | The full MUST path runs with no AI, and `pytest` passes all the gate tests | 1.5 |
-| M2 | Intake: STT spike, transcript, fact extraction, vision attributes, at most one follow-up question, a story built from the transcript, and text read-back. Edit sends the listing back through the gate. | A real Tamil voice note with photos produces a draft listing, read back under the maker's name | 2 |
-| M3 | Minimal Faithfulness Guard: every claim cites a transcript span or a photo attribute the artisan confirmed, and a blocked-terms list is applied. Planted-error eval with 10 listings. | A planted false claim is blocked live, and the eval prints the catch rate | 0.5 |
-| M4 | Pricing: comps validation script, cost floor, and a 25th–75th percentile band. With fewer than 8 matched verified comps it shows low confidence and the cost floor only. The top 3 comps are shown with source URL and date. | The read-back shows a price band with cited comps | 1 |
-| M5 | Polish: the published page shows the maker's name first, with the QR code and an audit-log view. Full demo run and a backup video. | **MUST complete** | 1 |
+| **M1** ✅ | **Done.** **Approval gate first, using fakes.** A hardcoded listing goes Drafted → Checked → Pending → Approve button → Approved → Committed, and is published at `/p/{id}`. All gate tests in §3.1 are written in this milestone. | The full MUST path runs with no AI, and `pytest` passes all the gate tests | 1.5 |
+| M2 | **Code complete, not verified live.** Pending: Gemini key, Tamil clips. STT spike cut. Intake: transcript, fact extraction, vision attributes, at most one follow-up question, a story built from the transcript, and text read-back. Edit sends the listing back through the gate. | A real Tamil voice note with photos produces a draft listing, read back under the maker's name | 2 |
+| M3 | **Code complete, not verified live.** Pending: a live block with a Gemini key. Synthetic eval: 13/13 caught, 0/5 controls blocked. Minimal Faithfulness Guard: every claim cites a transcript span or a photo attribute the artisan confirmed, and a blocked-terms list is applied. Planted-error eval (13 planted, 5 controls). | A planted false claim is blocked live, and the eval prints the catch rate | 0.5 |
+| M4 | **Code complete, not verified live.** Pending: verified comps (`data/comps.csv` has only its header). Pricing: comps validation script, cost floor, and a 25th–75th percentile band. With fewer than 8 matched verified comps it shows low confidence and the cost floor only. The top 3 comps are shown with source URL and date. | The read-back shows a price band with cited comps | 1 |
+| M5 | **Code complete, not verified live.** Pending: demo run, backup video. Polish: the published page shows the maker's name first, with the QR code and an audit-log view. Full demo run and a backup video. | **MUST complete** | 1 |
 | | **Coding subtotal** | | **6.5** |
 | Data | Craft data check 0.5, Tamil clips 0.5, comps collection 1, comps verification 0.5 (§5) | Verified comps CSV and a Tamil clip set | **2.5** |
 | Buffer | | | **1** |
@@ -81,7 +81,7 @@ Effort is in person-days (pd). Every milestone ends with something that runs.
 | D1 | Fri 27 Nov | Craft data check (§4), choose the craft, M0 |
 | D2 | Sat 28 Nov | M1: state machine, approvals table, triggers |
 | D3 | Sun 29 Nov | M1: gate tests, Telegram Approve button, `/p/{id}`. Evening: record 10 Tamil clips and type their reference transcripts |
-| D4 | Mon 30 Nov | STT spike (WER), then start M2 |
+| D4 | Mon 30 Nov | ~~STT spike (WER)~~ (cut), then start M2 |
 | D5 | Tue 1 Dec | Finish M2 |
 | D6 | Wed 2 Dec | Collect comps: one craft, target 25 rows, each with a Wayback snapshot |
 | D7 | Thu 3 Dec | M3. Verify comps in a separate pass from D6 (§5) |
@@ -109,14 +109,14 @@ Choose the craft based on where the data is, not the other way round.
   Verifying a row means opening `archived_url` and confirming the price. Ideally a second person does this. If no one is available, do it as a separate pass on a different day (D7) and record `verified_by` as a self-verification. The pricing code refuses any row missing `verified_by` or `archived_url`. Collect by hand only, with no scraping. Store links, not copied content.
 - **Product photos.** Use items you own, or items photographed with permission. Never use images from the web.
 - **Tamil voice clips.** Record 10 clips from speakers who consent. Each clip needs a reference transcript typed by hand, for the WER score.
-- **Planted-error set.** 10 listings, each with an injected unsupported claim.
+- **Planted-error set.** 13 synthetic listings, each with one injected error, and 5 clean controls.
 - **Blocked-terms list.** GI, Silk Mark, Handloom Mark, organic, "ancient", "royal", and similar terms.
 - **Personas.** 2 artisans, each with a consent note.
 
 ## 6. Accounts and keys (`.env` only, git-ignored)
 - **Telegram:** a bot token from @BotFather, plus the Telegram user IDs of the demo artisans.
 - **Google AI Studio:** a Gemini API key.
-- **Groq (optional):** an API key, needed only if Whisper wins the STT spike.
+- **Groq (optional):** not needed: the STT spike was cut.
 - **Check at sign-up:** current rate limits, data-use terms, and whether a card is required. Free tiers change. Free LLM tiers may use inputs for training, so **use test personas only, never real artisans' voices** (see the consent and DPDP note in Architecture.md).
 - **No account needed:** Wayback snapshots and the cloudflared quick tunnel.
 
@@ -125,7 +125,7 @@ Choose the craft based on where the data is, not the other way round.
 | Risk | Mitigation |
 |---|---|
 | 10 days, solo, no slack beyond D10 | The approval gate runs end to end on D3. Strict cut rules (§3.3). SHOULD is unscheduled. |
-| Tamil STT errors flow into the story | Choose the provider by WER on our clips. Read-back with Edit is part of the MUST path. |
+| Tamil STT errors flow into the story | STT accuracy is unmeasured (spike cut). Read-back with Edit is part of the MUST path. |
 | Too few comps, or comps spread too widely | Choose the craft from the data on D1. Use a narrow size bucket. Show low confidence honestly. |
 | Comps self-verified (solo) | Use a second person if possible. Otherwise do a separate-day pass labelled as self-verified. |
 | Marketplace terms of service | Collect by hand. Store minimal fields and link to the source. |

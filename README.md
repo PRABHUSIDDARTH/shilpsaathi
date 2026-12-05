@@ -2,7 +2,7 @@
 
 **One voice note. Two taps. From workshop to buyer.**
 
-An AI agent that helps artisans and weavers sell directly to buyers who value their craft. Built for the Tech4Bharat GAVS Hackathon, **Problem 7.1** (Agentic AI). Prototype round.
+A prototype AI agent meant to help artisans and weavers sell directly to buyers who value their craft. Built for the Tech4Bharat GAVS Hackathon, **Problem 7.1** (Agentic AI). Prototype round.
 
 **Team:** [team name] | [member names]
 **Status:** Prototype. See "What is real vs. simulated" below.
@@ -19,6 +19,8 @@ Artisans sell mostly through traders and local fairs. Listing online needs photo
 2. **Review** the maker's story, claim evidence and price. Reply if the bot asks for missing details.
 3. **Approve**, **Edit** or **Reject** the listing. Approval gives you a public page with a QR code and a link to the approval audit.
 
+Not built: buyer feed, matching, negotiation, voice read-back (TTS), Hindi and a voice clip on the page. Gemini has never been run live, and no comparables are verified yet, so prices are the cost floor only.
+
 ## Design principles
 
 - **Agents propose, humans commit.** No price, quantity or deadline is committed without the maker's explicit approval.
@@ -32,7 +34,7 @@ Artisans sell mostly through traders and local fairs. Listing online needs photo
 ```
 Artisan (voice + photos)
    -> Telegram
-   -> Gemini transcription, photo observations and story draft
+   -> Gemini transcription, photo observations and story draft (never run live)
    -> Cost floor and comparables check
    -> Faithfulness Guard
    -> Approval Gate -> Artisan taps Approve / Edit / Reject
@@ -45,20 +47,28 @@ Full design, data model, flows and evaluation plan: [ARCHITECTURE.md](./Architec
 
 | Area | Prototype status |
 |---|---|
-| Voice and photo intake | Telegram intake and Gemini integration are implemented. Offline tests use a fake model. |
-| Faithfulness Guard with claim trace | Real |
-| Pricing logic with cited comparables | Implemented. With the shipped CSV, listings show the cost floor with low confidence. |
+| Voice and photo intake (Tamil or English) | Code complete. Tested offline with a fake model only. |
+| Gemini integration | Implemented, **never run live**. |
+| Speech-to-text spike (Gemini vs Whisper) | Not done (cut). Tamil accuracy is unmeasured. |
+| Faithfulness Guard with claim trace | Real. Checked on synthetic, self-written cases only. |
+| Pricing logic with cited comparables | Code complete. With the shipped CSV, listings show the cost floor with low confidence. |
+| Market comparables | **None verified yet.** `data/comps.csv` contains only its header. |
 | Approval Gate and audit log | Real |
 | Story page with QR | Real. Photos are resized and re-encoded as JPEGs without metadata. |
-| Buyer feed, matching and proposals | Not built |
-| Market comparables | None verified yet. `data/comps.csv` contains only its header. |
+| Text read-back with a Tamil summary | Real as code. The summary comes from the model. |
+| Voice read-back (TTS) | Not built |
+| Hindi | Not built |
+| Voice clip on the public page | Not built |
+| Buyer feed and requirement form | Not built |
+| Matching and proposals | Not built |
+| Negotiation | Not built |
 | Artisans | Test personas only |
 | `/demo` listing and prices | Simulated |
 | Open-network listing, UPI payments, logistics | Not built (roadmap) |
 
 ## Tech stack
 
-Python 3.12, python-telegram-bot, Gemini, FastAPI with Jinja2, SQLite with SQLAlchemy, local media storage, Pillow with pillow-heif, and qrcode.
+Python 3.12, python-telegram-bot, Gemini (never run live), FastAPI with Jinja2, SQLite with SQLAlchemy, local media storage, Pillow with pillow-heif, and qrcode. No TTS or separate speech-to-text service is used.
 
 ## Run locally
 
@@ -109,6 +119,8 @@ Other limits:
 - Numbers spoken or written as words ("six hours") are not recognised, so the bot asks for them again.
 - Intake sessions are kept in memory. A restart forgets open questions and the notes needed for Edit.
 - The Gemini integration has only been tested offline against a fake client. It has never been run against the live API.
+
+The planted-error eval (`uv run python -m shilpsaathi.guard.eval`) catches 13/13 planted errors and blocks 0/5 clean controls. All cases are synthetic and written by the authors, so this is not a measure of real-world accuracy.
 
 ## Demo
 

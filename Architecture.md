@@ -4,6 +4,8 @@
 
 **Goal:** minimal for the artisan, maximum difference in outcome. The artisan's whole product is **one voice note and two taps**. Everything else is the agent's job.
 
+**Build status:** this is the design. Parts marked *(not built)* or *roadmap* do not exist in the code. Section 2 says what does.
+
 **Confidence tags:** **[Certain]** from the problem statement, **[Likely]** strong inference, **[Guessing]** assumption to validate.
 
 ---
@@ -12,18 +14,25 @@
 
 An artisan sends photos and a voice note on a chat app. An agent builds a faithful listing under the maker's name, writes the story from the artisan's own words, and suggests a price band backed by cited comparables. A buyer posts a requirement; a matching agent shortlists artisans and drafts a proposal. The artisan approves, edits or declines with a tap. **Agents propose; a code-level approval gate decides what is ever committed.** **[Certain]** This is the stated boundary.
 
+*Built today:* intake through approval to a public listing page, with Gemini never run live and no verified comparables. The buyer requirement, matching and proposal steps are *(not built)*.
+
 ## 2. Prototype Scope (what is real vs. simulated)
 
 | Area | Prototype status |
 |---|---|
-| Artisan intake (photos + voice note, one regional language + English/Hindi) | **Real** |
+| Artisan intake (photos + voice note, Tamil or English) | **Code complete**, tested offline with a fake model |
+| Hindi | Not built |
+| Gemini (vision, transcription, draft) | Implemented, **never run live** |
+| STT spike | Not done (cut) |
 | Faithfulness Guard with per-claim trace | **Real** |
-| Pricing band with cited comps | **Real logic, seed data** (curated, labelled as seed in UI) |
+| Pricing band with cited comps | **Real logic, no data**: none verified yet (`data/comps.csv` header only), so cost floor only |
 | Approval Gate (state machine, audit log) | **Real** |
-| Story page + QR with maker name and voice clip | **Real** |
-| Buyer feed + "Post a requirement" form | **Real, minimal** (read-only feed of seeded posts) |
-| Matching Agent → drafted proposal → artisan approval | **Real** |
-| Open-network connector, UPI links, logistics, IVR, co-op dashboard | **Not built** (roadmap) |
+| Story page + QR with maker name | **Real** |
+| Voice clip on the page | Not built |
+| TTS / voice read-back | Not built (text read-back only) |
+| Buyer feed + "Post a requirement" form | Not built (roadmap) |
+| Matching Agent, proposals, negotiation | Not built (roadmap) |
+| Open-network connector, UPI links, logistics, IVR, co-op dashboard | Not built (roadmap) |
 | Real artisans and buyers | **Not required this round**; demo uses test personas. Do not claim real-world uplift **[Certain]** |
 
 Cut on purpose: likes, comments, follows, feed ranking, multi-craft breadth beyond 2 or 3 seeded crafts.
@@ -31,6 +40,8 @@ Cut on purpose: likes, comments, follows, feed ranking, multi-craft breadth beyo
 ---
 
 ## 3. System Context
+
+Target design. Built: Telegram (long polling), intake, Gemini adapter, guard, gate, SQLite, local media and the public listing pages. Not built: WhatsApp, TTS, a separate STT service, Matching and Negotiation, the buyer app, Postgres and object storage.
 
 ```mermaid
 flowchart LR
@@ -58,6 +69,8 @@ flowchart LR
 ## 4. Core Flows
 
 ### 4.1 Artisan: voice note to approved listing
+
+As built: one follow-up question at most (answered by voice or text), no photo quality check, a text read-back with no voice, approval records that are **not** signed, and publication to `/p/{id}` only (no feed).
 
 ```mermaid
 sequenceDiagram
@@ -88,7 +101,7 @@ sequenceDiagram
     Orc->>Orc: Publish to feed + story page
 ```
 
-### 4.2 Buyer requirement to artisan-approved proposal
+### 4.2 Buyer requirement to artisan-approved proposal (not built, roadmap)
 
 1. Buyer submits: item, quantity, deadline, budget (optional).
 2. **Matching Agent** shortlists seeded artisans by craft, declared capacity and region. Ranking is a simple scored filter, not a learned model.
@@ -126,6 +139,8 @@ stateDiagram-v2
 
 ## 5. Components
 
+Status: there are no webhooks (long polling), no voice or image replies, no separate orchestrator, no Matching or Negotiation agent and no buyer web app beyond the listing and audit pages.
+
 | # | Component | Responsibility | Hard constraint |
 |---|---|---|---|
 | 1 | **Channel adapter + Gateway** | Receive voice, photos, button taps; send voice and image replies | Signature-verified webhooks |
@@ -136,6 +151,8 @@ stateDiagram-v2
 | 6 | **Buyer web app** | Seeded feed, requirement form, story pages, QR | Read-only for buyers; no accounts needed for the prototype |
 
 ### 5.1 Faithfulness Guard
+*Not built from this list:* `REFERENCE` craft notes, transcript timestamps (evidence is a quote), document-based exceptions, image enhancement and the colour-difference cap.
+
 Answers *"presentation has to stay faithful to the product."* **[Certain]**
 1. Split the draft into atomic claims ("hand-woven", "natural dye", "60 × 40 cm").
 2. Each claim must link to a source: `ARTISAN_STATED` (transcript timestamp), `IMAGE_OBSERVED` (vision output, artisan-confirmed), or `REFERENCE` (curated craft notes, labelled general).
@@ -144,6 +161,8 @@ Answers *"presentation has to stay faithful to the product."* **[Certain]**
 5. Store the claim → source trace with the approval record. Show it in the demo as "why this listing is trustworthy."
 
 ### 5.2 Pricing Engine
+*Status:* cost floor, percentile band and low-confidence fallback are coded. Confidence uses the matched count only. No comps are verified, there is no seed set, and the distant-buyer vs. workshop-gate prices are not built.
+
 LLMs invent plausible numbers, so **code computes, the model explains.**
 ```
 cost_floor  = material_cost + hours × labour_rate + overhead
@@ -157,6 +176,8 @@ confidence  = f(comp_count, match_quality, recency)
 - Prototype comps: a curated seed set (~100–300 rows, 2–3 crafts), labelled "seed data". Live sources are **[Guessing]** until access and terms are checked.
 
 ### 5.3 Story and provenance
+*Status:* the page has the maker's name, title, story, price, claim trace, photos and QR. Village, process photos, the voice clip and verification tiers are not built.
+
 - **Craft Passport** per product: maker name, village or cluster, craft, technique, materials, hours, process photos, original-language voice clip, approval timestamp.
 - Public mobile page at `/p/{id}` with the maker's name first, plus a printable QR.
 - Verification tier shown honestly: *Self-declared* by default. Higher tiers only with documents.
@@ -164,6 +185,8 @@ confidence  = f(comp_count, match_quality, recency)
 ---
 
 ## 6. Data Model (core)
+Design only. The actual SQLite schema is in `shilpsaathi/gate/schema.sql`.
+
 
 ```
 artisan(id, name, language, region, capacity_per_week, phone_hash, consent_at)
@@ -183,6 +206,8 @@ Postgres + pgvector for relational data and comp/craft-note retrieval. **[Likely
 ---
 
 ## 7. AI Stack
+*Status:* Gemini is the only model service in the code and has never been run live. No separate STT, no TTS. Image handling is orient, resize and re-encode.
+
 
 | Need | Choice | Confidence |
 |---|---|---|
@@ -197,11 +222,15 @@ Principle: **numbers come from code and data; language comes from the model.**
 ---
 
 ## 8. Security and Trust (prototype-level)
+*Not built:* consent recording and phone hashing (no phone numbers are collected; Telegram user IDs are stored as they are).
+
 - Record consent in the artisan's language before storing voice or photos. India's DPDP Act (2023) applies to real deployments **[Likely]**; get proper advice before production.
 - Buyer text is untrusted input. Buyer-facing agents have no tool access to commit actions. The gate is code, not a prompt.
 - Hash phone numbers at rest; secrets in environment variables only.
 
 ## 9. Evaluation (what you can honestly report)
+So far: the guard catches 13/13 planted errors and blocks 0/5 clean controls (synthetic, self-written cases), and the approval property tests pass. Held-out comps, WER and time to first listing are **not measured**.
+
 
 | Metric | Method |
 |---|---|
@@ -214,6 +243,8 @@ Principle: **numbers come from code and data; language comes from the model.**
 Report results as prototype measurements on seed data. Do not claim real-world income uplift **[Certain]**.
 
 ## 10. Demo Script (5 minutes)
+Target script, not yet run. Not possible today: voice read-back, cited comps (none verified), the two prices, the buyer feed (step 5) and step 6.
+
 1. Artisan persona sends photos + a voice note (regional language).
 2. Agent asks one follow-up; artisan answers by voice.
 3. Read-back screen shows the listing with the **claim trace**; one planted false claim gets blocked live.
@@ -237,6 +268,7 @@ Report results as prototype measurements on seed data. Do not claim real-world i
 Field validation with real artisans, live comps pipeline, cooperative admin dashboard, open-network seller integration, UPI payment links with maker-approved payee, document-verified provenance tiers, logistics.
 
 ## 13. Repo Layout
+Actual: `shilpsaathi/{agents,channel,gate,guard,pricing,web}`, `data/`, `eval/`, `tests/`. The tree below is the original target (roadmap).
 ```
 /apps   gateway/  orchestrator/  buyer-web/
 /agents intake/ vision/ story/ pricing/ matching/ negotiation/
