@@ -26,7 +26,7 @@ Not built: buyer feed, matching, negotiation, voice read-back (TTS), Hindi and a
 - **Agents propose, humans commit.** No price, quantity or deadline is committed without the maker's explicit approval.
 - **Faithfulness Guard.** Every claim in a listing must trace to something the artisan said or a photo observation they confirmed. Unsupported claims (heritage, "organic", certifications) are blocked.
 - **Approval Gate.** A state machine in code, not a prompt. Expired requests never auto-approve, and any later change to terms needs fresh approval.
-- **Grounded pricing.** Code computes the price from cost and cited comparables, with a confidence level. The model only explains it. When data is thin, the system says so.
+- **Grounded pricing.** Code computes the price from cost and cited comparables, with a confidence level. The model only explains it. When data is thin, the system says so. Today no comparables are verified, so the price is the cost floor only.
 - **Maker's name stays attached** to the product everywhere it appears.
 
 ## How it works
@@ -35,7 +35,7 @@ Not built: buyer feed, matching, negotiation, voice read-back (TTS), Hindi and a
 Artisan (voice + photos)
    -> Telegram
    -> Gemini transcription, photo observations and story draft (never run live)
-   -> Cost floor and comparables check
+   -> Cost floor and comparables check (no verified comparables yet: data/comps.csv has only its header)
    -> Faithfulness Guard
    -> Approval Gate -> Artisan taps Approve / Edit / Reject
    -> Published listing page (QR and approval audit)
