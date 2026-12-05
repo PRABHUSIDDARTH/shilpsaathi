@@ -4,6 +4,7 @@ Drafted -> Checked -> Pending -> Approved -> Committed, with Blocked, Edited, Re
 Expired as the other ways out. The database enforces the same rules again (schema.sql).
 """
 
+import json
 import secrets
 import time
 from collections.abc import Callable
@@ -13,6 +14,7 @@ from enum import StrEnum
 from sqlalchemy import Connection, Engine, text
 
 from shilpsaathi.gate.content import ListingContent, content_hash
+from shilpsaathi.guard import Evidence, Report, check_listing
 
 
 class State(StrEnum):
@@ -70,9 +72,26 @@ class TapResult:
     approval_id: int | None = None
 
 
-def _no_checks_yet(content: ListingContent) -> bool:
-    """Stands in for the Faithfulness Guard until M3. It passes everything."""
-    return True
+@dataclass(frozen=True)
+class AuditEntry:
+    actor: str
+    action: str
+    version: int
+    at: float
+
+
+NO_EVIDENCE = "no evidence was recorded for this version"
+
+
+def default_guard(content: ListingContent, evidence: Evidence | None) -> Report:
+    """The Faithfulness Guard. Only the made-up demo listing, with no claims, needs no evidence."""
+    if evidence is None:
+        return Report(True, ()) if not _needs_evidence(content) else Report(False, (NO_EVIDENCE,))
+    return check_listing(content, evidence)
+
+
+def _needs_evidence(content: ListingContent) -> bool:
+    return content.price_confidence != "demo" or bool(content.claims)
 
 
 _VERSION = text(
@@ -91,7 +110,7 @@ class Gate:
         engine: Engine,
         ttl_seconds: float,
         clock: Callable[[], float] = time.time,
-        guard: Callable[[ListingContent], bool] = _no_checks_yet,
+        guard: Callable[[ListingContent, Evidence | None], Report] = default_guard,
     ):
         self.engine = engine
         self._ttl = ttl_seconds
@@ -100,14 +119,22 @@ class Gate:
 
     # Preparing a listing
 
-    def draft(self, artisan_id: int, content: ListingContent) -> Version:
+    def draft(
+        self, artisan_id: int, content: ListingContent, evidence: Evidence | None = None
+    ) -> Version:
         with self.engine.begin() as db:
             listing_id = db.execute(
                 text("INSERT INTO listing (artisan_id) VALUES (:a)"), {"a": artisan_id}
             ).lastrowid
-            return self._add_version(db, listing_id, 1, content, artisan_id)
+            return self._add_version(db, listing_id, 1, content, artisan_id, evidence)
 
-    def edit(self, listing_id: int, user_id: int, content: ListingContent) -> Version:
+    def edit(
+        self,
+        listing_id: int,
+        user_id: int,
+        content: ListingContent,
+        evidence: Evidence | None = None,
+    ) -> Version:
         """Any change makes a new version, which needs its own check and approval."""
         with self.engine.begin() as db:
             latest = db.execute(
@@ -124,13 +151,32 @@ class Gate:
                 raise GateError("only the artisan who owns the listing can edit it")
             if old.state == State.PENDING:
                 self._set_state(db, old.id, State.EDITED, user_id)
-            return self._add_version(db, listing_id, old.version + 1, content, user_id)
+            return self._add_version(
+                db, listing_id, old.version + 1, content, user_id, evidence
+            )
 
     def check(self, version_id: int) -> State:
         with self.engine.begin() as db:
             version = self._require(db, version_id, State.DRAFTED)
-            passed = self._guard(ListingContent.from_canonical(version.content))
-            state = State.CHECKED if passed else State.BLOCKED
+            content = ListingContent.from_canonical(version.content)
+            evidence = self._evidence(db, version_id)
+            if evidence is None and _needs_evidence(content):
+                report = Report(False, (NO_EVIDENCE,))  # whatever guard is installed
+            else:
+                report = self._guard(content, evidence)
+            state = State.CHECKED if report.passed else State.BLOCKED
+            db.execute(
+                text(
+                    "INSERT INTO guard_trace (version_id, passed, findings, at) "
+                    "VALUES (:v, :p, :f, :at)"
+                ),
+                {
+                    "v": version_id,
+                    "p": int(report.passed),
+                    "f": json.dumps(list(report.findings), ensure_ascii=False),
+                    "at": self._clock(),
+                },
+            )
             self._set_state(db, version_id, state, "gate")
             return state
 
@@ -280,6 +326,30 @@ class Gate:
         with self.engine.begin() as db:
             return State(self._version(db, version_id).state)
 
+    def findings(self, version_id: int) -> tuple[str, ...] | None:
+        """What the guard found, or None if the version has not been checked."""
+        with self.engine.begin() as db:
+            stored = db.execute(
+                text("SELECT findings FROM guard_trace WHERE version_id = :v"), {"v": version_id}
+            ).scalar()
+        return None if stored is None else tuple(json.loads(stored))
+
+    def audit(self, listing_id: int) -> list[AuditEntry]:
+        """Every recorded event for the listing's versions, oldest first.
+
+        Actors are Telegram user IDs or "gate"; a public view must not show the IDs.
+        """
+        with self.engine.begin() as db:
+            rows = db.execute(
+                text(
+                    "SELECT e.actor, e.action, v.version, e.at FROM audit_event e "
+                    "JOIN listing_version v ON v.id = e.version_id "
+                    "WHERE v.listing_id = :l ORDER BY e.id"
+                ),
+                {"l": listing_id},
+            ).all()
+        return [AuditEntry(*row) for row in rows]
+
     def published_content(self, listing_id: int) -> ListingContent | None:
         """The newest published version, read from the snapshot the artisan approved."""
         with self.engine.begin() as db:
@@ -297,7 +367,13 @@ class Gate:
     # Internal
 
     def _add_version(
-        self, db: Connection, listing_id: int, number: int, content: ListingContent, actor
+        self,
+        db: Connection,
+        listing_id: int,
+        number: int,
+        content: ListingContent,
+        actor,
+        evidence: Evidence | None,
     ) -> Version:
         canonical = content.canonical()
         digest = content_hash(canonical)
@@ -312,8 +388,27 @@ class Gate:
             text("INSERT INTO review (version_id, state) VALUES (:v, 'drafted')"),
             {"v": version_id},
         )
+        if evidence is not None:
+            db.execute(
+                text(
+                    "INSERT INTO evidence (version_id, transcript, attributes) "
+                    "VALUES (:v, :t, :a)"
+                ),
+                {
+                    "v": version_id,
+                    "t": evidence.transcript,
+                    "a": json.dumps(list(evidence.confirmed_attributes), ensure_ascii=False),
+                },
+            )
         self._audit(db, actor, State.DRAFTED, version_id)
         return Version(listing_id, version_id, number, digest)
+
+    def _evidence(self, db: Connection, version_id: int) -> Evidence | None:
+        row = db.execute(
+            text("SELECT transcript, attributes FROM evidence WHERE version_id = :v"),
+            {"v": version_id},
+        ).first()
+        return None if row is None else Evidence(row.transcript, tuple(json.loads(row.attributes)))
 
     def _version(self, db: Connection, version_id: int):
         row = db.execute(_VERSION, {"id": version_id}).first()

@@ -197,3 +197,35 @@ BEGIN
        OR (NEW.state = 'committed' AND NOT EXISTS (
               SELECT 1 FROM published WHERE version_id = NEW.version_id));
 END;
+
+-- M3: what each version's claims rest on, and what the Faithfulness Guard said about it.
+
+CREATE TABLE IF NOT EXISTS evidence (
+    version_id  INTEGER PRIMARY KEY REFERENCES listing_version(id),
+    transcript  TEXT NOT NULL,
+    attributes  TEXT NOT NULL  -- JSON list of image attributes the artisan confirms
+);
+
+CREATE TABLE IF NOT EXISTS guard_trace (
+    id          INTEGER PRIMARY KEY,
+    version_id  INTEGER NOT NULL UNIQUE REFERENCES listing_version(id),
+    passed      INTEGER NOT NULL CHECK (passed IN (0, 1)),
+    findings    TEXT NOT NULL,  -- JSON list
+    at          REAL NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS evidence_no_update BEFORE UPDATE ON evidence
+BEGIN SELECT RAISE(ABORT, 'evidence is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS evidence_no_delete BEFORE DELETE ON evidence
+BEGIN SELECT RAISE(ABORT, 'evidence is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS evidence_no_replace BEFORE INSERT ON evidence
+WHEN EXISTS (SELECT 1 FROM evidence WHERE version_id = NEW.version_id)
+BEGIN SELECT RAISE(ABORT, 'evidence is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS guard_trace_no_update BEFORE UPDATE ON guard_trace
+BEGIN SELECT RAISE(ABORT, 'guard_trace is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS guard_trace_no_delete BEFORE DELETE ON guard_trace
+BEGIN SELECT RAISE(ABORT, 'guard_trace is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS guard_trace_no_replace BEFORE INSERT ON guard_trace
+WHEN EXISTS (SELECT 1 FROM guard_trace WHERE id = NEW.id OR version_id = NEW.version_id)
+BEGIN SELECT RAISE(ABORT, 'guard_trace is append-only'); END;

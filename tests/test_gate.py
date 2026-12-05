@@ -11,6 +11,7 @@ from shilpsaathi.gate.content import (
     ListingContent,
 )
 from shilpsaathi.gate.service import GateError, Outcome, Refusal, State
+from shilpsaathi.guard import Report
 
 from gate_helpers import (
     ARTISAN,
@@ -71,7 +72,7 @@ def test_the_happy_path_walks_every_state_and_publishes_the_approved_content(gat
 
 
 def test_a_failed_check_blocks_the_listing_from_being_sent(db):
-    gate = make_gate(db, guard=lambda content: False)
+    gate = make_gate(db, guard=lambda content, evidence: Report(False, ("planted",)))
     version = gate.draft(ARTISAN, CONTENT)
 
     gate.check(version.version_id)
