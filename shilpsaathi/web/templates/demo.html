@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShilpSaathi · Interactive prototype</title>
+  <link rel="stylesheet" href="/static/site.css">
+  <script src="/static/demo.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="/">Shilp<span>Saathi</span></a>
+      <span class="header-note">Tech4Bharat · Problem 7.1</span>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="intro-title">
+      <p class="eyebrow">Interactive prototype</p>
+      <h1 id="intro-title">From voice note to<br class="desktop-break"> maker-approved listing.</h1>
+      <p class="intro-copy">Artisans can tell the story of their work in their own words, check the price and choose when their listing goes live.</p>
+    </section>
+    <nav class="sample-picker" aria-label="Sample products">
+      {% for key, sample in products.items() %}
+        <a href="/?product={{ key }}"{% if key == selected %} aria-current="page"{% endif %}>{{ sample.title }}</a>
+      {% endfor %}
+    </nav>
+    <div class="demo-grid">
+      <figure class="sample panel">
+        <img class="sample-image" src="/static/{{ product.image }}" width="1200" height="800" alt="Illustration of a {{ product.title|lower }}">
+        <figcaption>
+          <p class="eyebrow">Fictional maker · Illustration</p>
+          <h2>{{ product.title }}</h2>
+          <p>Made by {{ product.maker }}</p>
+        </figcaption>
+      </figure>
+      <section class="workspace panel" aria-label="Try the artisan workflow">
+        <ol class="steps" aria-label="Demo progress">
+          <li aria-current="step">Intake</li><li>Review</li><li>Publish</li>
+        </ol>
+
+        <div id="intake">
+          <h2 tabindex="-1">Start with a voice note</h2>
+          <p>This demo uses a synthetic English voice note and a prepared transcript. The live workflow takes Tamil or English voice notes in Telegram.</p>
+          <audio controls preload="metadata" src="/static/{{ product.audio }}" aria-label="Play the sample voice note"></audio>
+          <details>
+            <summary>Read the sample transcript</summary>
+            <p>{{ product.transcript }}</p>
+          </details>
+          <div class="actions"><button type="button" id="draft" data-product="{{ selected }}">Generate sample draft</button></div>
+        </div>
+
+        <div id="review" hidden>
+          <p class="eyebrow" id="version"></p>
+          <h2 tabindex="-1">Review the draft</h2>
+          <p id="correction" class="status-note" hidden>{{ product.correction }}</p>
+          <p id="story"></p>
+          <div class="price-box">
+            <p><strong id="price"></strong> <span>Cost floor</span></p>
+            <p>₹{{ product.material_inr }} materials + <span id="hours"></span> hours × ₹{{ hourly }}/hour</p>
+            <p>Low confidence · No verified comparables</p>
+          </div>
+          <details>
+            <summary>View claim evidence</summary>
+            <dl id="claims"></dl>
+          </details>
+          <p class="small">Approval publishes this version. The request expires in {{ ttl }} minutes.</p>
+          <div class="actions">
+            <button type="button" data-decision="approve">Approve &amp; publish</button>
+            <button type="button" class="secondary" data-decision="edit">Edit to {{ product.corrected_hours }} hours</button>
+            <button type="button" class="text-button" data-decision="reject">Reject</button>
+          </div>
+        </div>
+
+        <div id="published" hidden>
+          <p class="eyebrow">Approved and published</p>
+          <h2 tabindex="-1">The listing is live</h2>
+          <p>The buyer page includes the maker's story, price, evidence and QR code. The audit records which version the maker approved.</p>
+          <div class="actions">
+            <a class="button" id="listing-link">View buyer page</a>
+            <a class="button secondary" id="audit-link">View approval audit</a>
+          </div>
+          <div class="actions"><button type="button" class="text-button" data-reset>Run another demo</button></div>
+        </div>
+
+        <div id="rejected" hidden>
+          <p class="eyebrow">Rejected by the maker</p>
+          <h2 tabindex="-1">Draft rejected</h2>
+          <p>The draft was declined and remains private.</p>
+          <div class="actions"><button type="button" data-reset>Run another demo</button></div>
+        </div>
+        <p id="error" class="error" role="alert" hidden></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

@@ -4,8 +4,17 @@ version = "0.1.0"
 description = "Voice-first agent that turns an artisan's voice note into a maker-approved listing"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "fastapi>=0.165.0",
+    "google-genai>=3.7.0",
+    "jinja2>=3.1.6",
+    "pillow>=13.0.0",
+    "pillow-heif>=1.9.0",
+    "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "python-telegram-bot>=22.8",
+    "qrcode>=8.2",
+    "sqlalchemy>=2.1.9",
+    "uvicorn>=0.54.0",
 ]
 
 [dependency-groups]
@@ -20,3 +29,5 @@ package = false
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+# The tests run updates without starting the app and wait for handler tasks themselves.
+filterwarnings = ["ignore:Tasks created via `Application.create_task`:telegram.warnings.PTBUserWarning"]

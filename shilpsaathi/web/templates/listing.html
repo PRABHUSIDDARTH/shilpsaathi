@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ listing.maker_name }} · {{ listing.title }}</title>
+  <link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      {% if demo %}<a class="brand" href="/">Shilp<span>Saathi</span></a>
+      {% else %}<span class="brand">Shilp<span>Saathi</span></span>{% endif %}
+      <span class="header-note">Maker-approved listing</span>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="page-heading">
+      <h1>{{ listing.maker_name }}</h1>
+      <h2>{{ listing.title }}</h2>
+    </div>
+    <div class="demo-grid">
+    {% if listing.photos %}
+      <section class="panel card photos" aria-label="{{ 'Sample illustration' if demo else 'Photos' }}">
+        {% if demo %}<p class="eyebrow">Sample illustration</p>{% endif %}
+        {% for digest in listing.photos %}
+          <img src="{{ path }}/photo/{{ loop.index }}" alt="{{ listing.title }}, {{ 'sample illustration' if demo else 'photo' }} {{ loop.index }}" loading="lazy">
+        {% endfor %}
+      </section>
+    {% endif %}
+    <section class="panel card" aria-label="Listing details">
+    <p class="story">{{ listing.story }}</p>
+    {% if listing.price_confidence == "low" %}
+      <p>₹{{ listing.price_low_inr }} (cost floor, low confidence: not enough verified comparables)</p>
+    {% elif listing.price_low_inr == listing.price_high_inr %}
+      <p>Price: ₹{{ listing.price_low_inr }}</p>
+    {% else %}
+      <p>Price: ₹{{ listing.price_low_inr }} to ₹{{ listing.price_high_inr }}</p>
+    {% endif %}
+    {% if demo %}
+      <p class="small">Demo listing · Fictional maker, sample costs and generated illustration</p>
+    {% elif listing.price_confidence == "demo" %}
+      <p class="small">Demo data: this is not a real listing, maker or price.</p>
+    {% else %}
+      <p class="small">Prototype: test persona</p>
+    {% endif %}
+    {% if listing.comps %}
+      <h2>Cited comparables</h2>
+      <ul>
+        {% for comp in listing.comps %}
+          <li>
+            ₹{{ comp.price_inr }} · Observed {{ comp.observed_at }}
+            {% if comp.source_url.startswith(("https://", "http://")) %}
+              · <a href="{{ comp.source_url }}">Source</a>
+            {% endif %}
+            {% if comp.archived_url.startswith(("https://", "http://")) %}
+              · <a href="{{ comp.archived_url }}">Archive</a>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% if listing.claims %}
+      <h2>{{ "Claim evidence" if demo else "Why this listing is trustworthy" }}</h2>
+      <dl>
+        {% for claim in listing.claims %}
+          <dt>{{ claim.text }}</dt>
+          <dd>{{ "Artisan stated" if claim.source == "ARTISAN_STATED" else "Image observed" }} · <q>{{ claim.evidence }}</q></dd>
+        {% endfor %}
+      </dl>
+    {% endif %}
+    <div class="share">
+      <img src="data:image/svg+xml;base64,{{ qr }}" width="132" height="132" alt="QR code for this listing">
+      <div><p>Scan to open this listing.</p><a href="{{ path }}/audit">View approval audit</a></div>
+    </div>
+    </section>
+    </div>
+  </main>
+</body>
+</html>
