@@ -22,7 +22,8 @@ from test_telegram_bot import TOKEN, FakeTelegram, settle
 BASE_URL = "https://shop.example.test"
 PHOTO = synthetic_jpeg()
 VOICE = b"synthetic-ogg-bytes"
-FILES = {"photo-large": PHOTO, "voice1": VOICE, "voice2": b"synthetic-edit-ogg"}
+LATE_PHOTO = synthetic_jpeg(colour="green")
+FILES = {"photo-large": PHOTO, "photo-late": LATE_PHOTO, "voice1": VOICE, "voice2": b"synthetic-edit-ogg"}
 
 
 class Bot:
@@ -33,9 +34,11 @@ class Bot:
         self.config = Config(TOKEN, frozenset({ARTISAN}), tmp_path / "media", db_path=self.db,
                              public_base_url=BASE_URL)
         self.intake = Intake(model, comps_file(tmp_path), 60, 0) if ai else None
+        self.bot_sends_at = 0  # Telegram time of the bot's own messages
 
     def process(self, payload):
         fake = FakeTelegram(files=FILES)
+        fake.sent_date = self.bot_sends_at
 
         async def go():
             app = build_application(self.config, request=fake, gate=self.gate, intake=self.intake)
@@ -46,9 +49,9 @@ class Bot:
         asyncio.run(go())
         return fake
 
-    def say(self, content, user=ARTISAN):
+    def say(self, content, user=ARTISAN, date=1):
         sender = {"id": user, "is_bot": False, "first_name": "Synthetic", "last_name": "Maker"}
-        return self.process({"message": {"message_id": 1, "date": 1, "from": sender,
+        return self.process({"message": {"message_id": 1, "date": date, "from": sender,
                                          "chat": {"id": user, "type": "private"}, **content}})
 
     def tap(self, data, user=ARTISAN):
@@ -58,9 +61,9 @@ class Bot:
             "message": {"message_id": 2, "date": 1, "chat": {"id": user, "type": "private"}},
         }})
 
-    def photo(self):
-        return self.say({"photo": [{"file_id": "photo-large", "file_unique_id": "p",
-                                    "width": 1280, "height": 960}]})
+    def photo(self, file_id="photo-large", date=1):
+        return self.say({"photo": [{"file_id": file_id, "file_unique_id": file_id,
+                                    "width": 1280, "height": 960}]}, date=date)
 
     def voice(self, file_id="voice1"):
         return self.say({"voice": {"file_id": file_id, "file_unique_id": file_id, "duration": 4}})
@@ -293,3 +296,47 @@ def test_a_truncated_photo_is_reported_and_a_resent_one_works(tmp_path, monkeypa
     bot.photo()
     assert keyboard(bot.voice().messages[-1])
     assert bot.gate.state(1) == State.PENDING
+
+
+@pytest.mark.parametrize("sent_at", [990, 1000])
+def test_a_photo_sent_before_the_question_arrived_joins_the_item(tmp_path, sent_at):
+    bot = Bot(tmp_path, FakeModel([BASE, COMPLETE], transcripts=(SHORT,)))
+    bot.photo(date=900)
+    bot.bot_sends_at = 1000
+    assert bot.voice().sent[-1] == BASE["follow_up_question"]
+
+    late = bot.photo("photo-late", date=sent_at)  # sent while the bot was still working
+
+    assert "answer my question" in late.sent[-1].lower()
+    assert bot.intake.waiting_for(ARTISAN) == "follow_up"
+
+    answered = bot.say({"text": ANSWER}, date=1100)
+
+    assert list(keyboard(answered.messages[-1])) == ["Approve", "Edit", "Reject"]
+    assert [len(c[1]) for c in bot.model.calls if c[0] == "observe"] == [1, 2]
+    assert "Photos: 2" in "\n".join(answered.sent)
+
+
+def test_a_photo_sent_after_the_question_still_starts_a_new_item(tmp_path):
+    bot = Bot(tmp_path, FakeModel([BASE], transcripts=(SHORT,)))
+    bot.photo(date=900)
+    bot.bot_sends_at = 1000
+    bot.voice()
+
+    later = bot.photo("photo-late", date=1001)
+
+    assert "answer my question" not in later.sent[-1].lower()
+    assert bot.intake.waiting_for(ARTISAN) is None
+
+
+def test_a_late_photo_is_kept_when_the_guard_asked_for_a_correction(tmp_path):
+    blocked = {**COMPLETE, "title": "Organic palm leaf basket"}
+    bot = Bot(tmp_path, FakeModel([blocked, COMPLETE]))
+    bot.photo(date=900)
+    bot.bot_sends_at = 1000
+    assert "blocked" in bot.voice().sent[-1]
+
+    bot.photo("photo-late", date=995)
+    fixed = bot.say({"text": "Call it a palm leaf basket."}, date=1100)
+
+    assert "Photos: 2" in "\n".join(fixed.sent)
