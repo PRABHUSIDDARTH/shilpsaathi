@@ -23,6 +23,7 @@ class FakeTelegram(BaseRequest):
         self.files = files or {}
         self.fail_downloads = fail_downloads
         self.reject_token = reject_token
+        self.sent_date = 0
         self.sent = []
         self.messages = []  # full sendMessage parameters
         self.answers = []  # answerCallbackQuery parameters
@@ -58,7 +59,7 @@ class FakeTelegram(BaseRequest):
         elif api_method == "sendMessage":
             self.sent.append(params["text"])
             self.messages.append(params)
-            result = {"message_id": 2, "date": 0, "chat": {"id": 1, "type": "private"}}
+            result = {"message_id": 2, "date": self.sent_date, "chat": {"id": 1, "type": "private"}}
         elif api_method == "answerCallbackQuery":
             self.answers.append(params)
             result = True

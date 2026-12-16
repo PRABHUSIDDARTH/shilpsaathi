@@ -41,6 +41,7 @@ from shilpsaathi.media import StoredMedia, image_extension, store_media
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SEND_GUIDE = "Send a photo or a voice note."
+LATE_PHOTO = "Added to this item. Now answer my question above."
 AI_OFF = "AI intake is off: photos and voice notes are only stored."
 NEXT_STEP = "Send more photos, or a voice note about this item."
 # The Bot API will not let a bot download a larger file.
@@ -174,8 +175,9 @@ def build_application(
         if intake is None:
             await confirm(update.message, stored, label)
             return
-        intake.add_photo(update.effective_user.id, stored.sha256, stored.path)
-        await confirm(update.message, stored, label, f"\n{NEXT_STEP}")
+        late = intake.add_photo(update.effective_user.id, stored.sha256, stored.path,
+                                sent_at=update.message.date)
+        await confirm(update.message, stored, label, f"\n{LATE_PHOTO if late else NEXT_STEP}")
 
     async def photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         largest = update.message.photo[-1]  # Telegram lists sizes smallest first
@@ -193,16 +195,18 @@ def build_application(
         user = update.effective_user
         reply: Reply = await asyncio.to_thread(intake.hear, user.id, user.full_name, **said)
         if reply.kind != "ready":
-            await update.message.reply_text(reply.text)
+            sent = await update.message.reply_text(reply.text)
+            intake.asked(user.id, sent.date)
             return
         submitted = intake.submit(gate, user.id, reply)
         if submitted.buttons is None:
             findings = "\n".join(f"- {finding}" for finding in submitted.findings)
-            await update.message.reply_text(
+            sent = await update.message.reply_text(
                 "The Faithfulness Guard blocked this draft. Nothing was sent for approval.\n"
                 f"{findings}\n\nSend a correction as a voice note or text, "
                 "or send new photos to start again."[:4096]
             )
+            intake.asked(user.id, sent.date)
             return
         buttons = submitted.buttons
         keyboard = InlineKeyboardMarkup(

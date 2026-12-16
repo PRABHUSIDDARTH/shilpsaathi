@@ -7,6 +7,7 @@ the gate and must run where the gate's database connection lives.
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from shilpsaathi.agents import Draft, Model, ModelError, build_story
@@ -41,6 +42,8 @@ class _Session:
     transcript: str = ""
     attributes: list[str] = field(default_factory=list)
     waiting: str | None = None  # "follow_up" or "edit"
+    asked_at: datetime | None = None  # when the question reached the chat
+    unseen: bool = False  # a photo joined after the attributes were observed
     last: _Last | None = None
 
 
@@ -75,14 +78,32 @@ class Intake:
     def _session(self, user: int) -> _Session:
         return self._sessions.setdefault(user, _Session())
 
-    def add_photo(self, user: int, sha: str, path: Path) -> None:
-        """A photo starts (or adds to) a new listing and ends any open question."""
+    def asked(self, user: int, at: datetime) -> None:
+        """Note when the question now open reached the chat."""
         session = self._session(user)
-        if session.waiting:  # the open question was about the previous item
+        if session.waiting:
+            session.asked_at = at
+
+    def add_photo(self, user: int, sha: str, path: Path, sent_at: datetime | None = None) -> bool:
+        """A photo starts (or adds to) a new listing and ends any open question.
+
+        Except one sent before the question arrived: the artisan had not seen it yet, so the
+        photo joins the item being asked about. True in that case.
+        """
+        session = self._session(user)
+        late = bool(session.waiting and sent_at and session.asked_at
+                    and sent_at <= session.asked_at)
+        photos = session.photos
+        if late and session.waiting == "edit":
+            photos = session.last.photos
+        elif session.waiting and not late:  # the open question was about the previous item
             session.photos, session.transcript, session.attributes = [], "", []
-            session.waiting = None
-        if len(session.photos) < MAX_PHOTOS and sha not in (s for s, _ in session.photos):
-            session.photos.append((sha, Path(path)))
+            session.waiting, session.unseen = None, False
+            photos = session.photos
+        if len(photos) < MAX_PHOTOS and sha not in (s for s, _ in photos):
+            photos.append((sha, Path(path)))
+            session.unseen = session.unseen or late
+        return late
 
     def has_photos(self, user: int) -> bool:
         return bool(self._session(user).photos)
@@ -106,7 +127,7 @@ class Intake:
             return False
         if session.last is None or session.last.listing_id != listing_id:
             return False
-        session.waiting = "edit"
+        session.waiting, session.asked_at = "edit", None
         return True
 
     def hear(
@@ -137,6 +158,17 @@ class Intake:
             else:
                 transcript, photos = said, session.photos
                 attributes = self.model.observe(model_photos)
+            if session.waiting and session.unseen:  # look again, with the late photo
+                model_photos, bad = _decode(photos)
+                if bad:
+                    log.warning("dropped %d undecodable photos", len(bad))
+                    photos[:] = [p for n, p in enumerate(photos, start=1) if n not in bad]
+                attributes = self.model.observe(model_photos)
+                if session.waiting == "edit":
+                    session.last.attributes = attributes
+                else:
+                    session.attributes = attributes
+                session.unseen = False
             draft = self.model.draft(transcript, attributes)
         except (ModelError, OSError) as error:
             log.warning("intake failed: %s", error)
@@ -146,7 +178,7 @@ class Intake:
         missing = draft.missing() + unsaid
         if missing and session.waiting is None:
             session.transcript, session.attributes = transcript, attributes
-            session.waiting = "follow_up"
+            session.waiting, session.asked_at = "follow_up", None
             question = None if unsaid else draft.follow_up_question
             return Reply("ask", question or _question(missing))
         if missing:
@@ -188,6 +220,7 @@ class Intake:
         session.last = _Last(version.listing_id, reply.evidence.transcript,
                              list(reply.evidence.confirmed_attributes), photos)
         session.photos, session.transcript, session.attributes = [], "", []
+        session.asked_at, session.unseen = None, False
         if gate.check(version.version_id) == State.BLOCKED:
             session.waiting = "edit"  # a corrected message makes the next version
             return Submitted(version, None, gate.findings(version.version_id))
