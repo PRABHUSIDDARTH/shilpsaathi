@@ -4,7 +4,7 @@
 
 A prototype AI agent meant to help artisans and weavers sell directly to buyers who value their craft. Built for the Tech4Bharat GAVS Hackathon, **Problem 7.1** (Agentic AI). Prototype round.
 
-**Team:** glyphic | Prabhu Siddarth
+**Team:** glyphic | Prabhu Siddarth, Rachna, Sujitha Chandrasekhar
 **Status:** Prototype. See "What is real vs. simulated" below.
 
 ---
