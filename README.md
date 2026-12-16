@@ -76,7 +76,7 @@ Python 3.12, python-telegram-bot, Gemini with Groq (Whisper, Qwen, GPT-OSS) as b
 
 Use Python 3.12 and [uv](https://docs.astral.sh/uv/). The live intake flow needs Telegram and a Gemini or Groq key.
 
-1. Run `uv sync`. Create a local `.env` using the variable names in [.env.example](./.env.example). Set `TELEGRAM_BOT_TOKEN` from @BotFather and `GEMINI_API_KEY` and/or `GROQ_API_KEY` for AI intake. With both, each step that Gemini cannot answer goes to Groq, so your photos, voice note and transcript may be sent to both companies. Set `LABOUR_RATE_INR` and `OVERHEAD_INR` to the amounts agreed with the artisan. The supplied defaults are assumptions.
+1. Run `uv sync`. Create a local `.env` using the variable names in [.env.example](./.env.example). Set `TELEGRAM_BOT_TOKEN` from @BotFather and `GEMINI_API_KEY` and/or `GROQ_API_KEY` for AI intake. With both, each step that Gemini cannot answer (within 15 seconds) goes to Groq, so your photos, voice note and transcript may be sent to both companies. Set `LABOUR_RATE_INR` and `OVERHEAD_INR` to the amounts agreed with the artisan. The supplied defaults are assumptions.
 2. Start the bot.
    ```
    uv run python -m shilpsaathi.channel.telegram_bot

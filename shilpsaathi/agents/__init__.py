@@ -16,6 +16,7 @@ from shilpsaathi.guard import sentence_count
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 TIMEOUT_MS = 30_000  # a slow answer must not leave the artisan waiting for minutes
+TIMEOUT_WITH_BACKUP_MS = 15_000  # another provider can answer, so give up sooner
 _TERMINAL = (".", "!", "?", "।")
 
 
@@ -116,11 +117,15 @@ _DRAFT = (
 
 
 class GeminiModel:
-    def __init__(self, api_key: str, model: str = DEFAULT_MODEL, client=None):
+    def __init__(
+        self, api_key: str, model: str = DEFAULT_MODEL, client=None, has_backup: bool = False
+    ):
         self._key = api_key
+        self._tries = 1 if has_backup else 2
+        timeout = TIMEOUT_WITH_BACKUP_MS if has_backup else TIMEOUT_MS
         self._model = model
         self._client = client if client is not None else genai.Client(
-            api_key=api_key, http_options=types.HttpOptions(timeout=TIMEOUT_MS)
+            api_key=api_key, http_options=types.HttpOptions(timeout=timeout)
         )
 
     def __repr__(self) -> str:
@@ -128,7 +133,8 @@ class GeminiModel:
 
     def transcribe(self, audio: bytes, mime: str) -> str:
         contents = [types.Part.from_bytes(data=audio, mime_type=mime)]
-        return self._ask(contents, _TRANSCRIBE, None, _transcript)
+        # Always retried: the backup hears Tamil far worse.
+        return self._ask(contents, _TRANSCRIBE, None, _transcript, tries=2)
 
     def observe(self, photos: list[tuple[bytes, str]]) -> list[str]:
         contents = [types.Part.from_bytes(data=data, mime_type=mime) for data, mime in photos]
@@ -139,7 +145,7 @@ class GeminiModel:
         data = json.dumps({"transcript": transcript, "attributes": attributes}, ensure_ascii=False)
         return self._ask([data], _DRAFT, Draft, Draft.model_validate_json)
 
-    def _ask(self, contents, instruction, schema, parse):
+    def _ask(self, contents, instruction, schema, parse, tries=None):
         config = types.GenerateContentConfig(
             system_instruction=instruction,
             temperature=0,
@@ -147,7 +153,7 @@ class GeminiModel:
             response_json_schema=_supported(schema.model_json_schema()) if schema else None,
         )
         failure = "no answer"
-        for _ in range(2):  # one retry
+        for _ in range(tries or self._tries):
             try:
                 response = self._client.models.generate_content(
                     model=self._model, contents=contents, config=config
