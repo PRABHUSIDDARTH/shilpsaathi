@@ -22,7 +22,9 @@ class Config:
     approval_ttl_minutes: int = 24 * 60
     # Without a Gemini key the bot keeps the M1 behaviour and AI intake is off.
     gemini_api_key: str = field(default="", repr=False)
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    # Backup for Gemini; used on its own when there is no Gemini key.
+    groq_api_key: str = field(default="", repr=False)
     comps_path: Path = Path("data/comps.csv")
     labour_rate_inr: float = 60  # assumption, to be replaced with the artisan's own rate
     overhead_inr: float = 0  # assumption, to be replaced
@@ -80,6 +82,7 @@ def load_config(env: Mapping[str, str]) -> Config:
         comps_path=Path(env.get("COMPS_PATH", "").strip() or Config.comps_path),
         labour_rate_inr=_amount(env, "LABOUR_RATE_INR", Config.labour_rate_inr),
         overhead_inr=_amount(env, "OVERHEAD_INR", Config.overhead_inr),
+        groq_api_key=env.get("GROQ_API_KEY", "").strip(),
     )
 
 

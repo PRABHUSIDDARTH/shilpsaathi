@@ -19,7 +19,7 @@ Artisans sell mostly through traders and local fairs. Listing online needs photo
 2. **Review** the maker's story, claim evidence and price. Reply if the bot asks for missing details.
 3. **Approve**, **Edit** or **Reject** the listing. Approval gives you a public page with a QR code and a link to the approval audit.
 
-Not built: buyer feed, matching, negotiation, voice read-back (TTS), Hindi and a voice clip on the page. Gemini has never been run live, and no comparables are verified yet, so prices are the cost floor only.
+Not built: buyer feed, matching, negotiation, voice read-back (TTS), Hindi and a voice clip on the page. The live model calls (Gemini, with Groq as backup) have been tried on one test item only, and no comparables are verified yet, so prices are the cost floor only.
 
 ## Design principles
 
@@ -34,7 +34,7 @@ Not built: buyer feed, matching, negotiation, voice read-back (TTS), Hindi and a
 ```
 Artisan (voice + photos)
    -> Telegram
-   -> Gemini transcription, photo observations and story draft (never run live)
+   -> Transcription, photo observations and story draft: Gemini, with Groq as backup
    -> Cost floor and comparables check (no verified comparables yet: data/comps.csv has only its header)
    -> Faithfulness Guard
    -> Approval Gate -> Artisan taps Approve / Edit / Reject
@@ -47,9 +47,10 @@ Full design, data model, flows and evaluation plan: [ARCHITECTURE.md](./Architec
 
 | Area | Prototype status |
 |---|---|
-| Voice and photo intake (Tamil or English) | Code complete. Tested offline with a fake model only. |
-| Gemini integration | Implemented, **never run live**. |
-| Speech-to-text spike (Gemini vs Whisper) | Not done (cut). Tamil accuracy is unmeasured. |
+| Voice and photo intake (Tamil or English) | Tested offline with fake models. Run live on one Tamil voice note with photos of a test item. |
+| Gemini integration | Run live on one test item. Calls often returned "high demand" errors. |
+| Groq backup | Run live on the same item. Its Tamil transcript was much worse than Gemini's. |
+| Speech-to-text comparison (Gemini vs Whisper) | Not measured. One clip was tried with each. Tamil accuracy is unknown. |
 | Faithfulness Guard with claim trace | Real. Checked on synthetic, self-written cases only. |
 | Pricing logic with cited comparables | Code complete. With the shipped CSV, listings show the cost floor with low confidence. |
 | Market comparables | **None verified yet.** `data/comps.csv` contains only its header. |
@@ -69,13 +70,13 @@ Full design, data model, flows and evaluation plan: [ARCHITECTURE.md](./Architec
 
 ## Tech stack
 
-Python 3.12, python-telegram-bot, Gemini (never run live), FastAPI with Jinja2, SQLite with SQLAlchemy, local media storage, Pillow with pillow-heif, and qrcode. No TTS or separate speech-to-text service is used.
+Python 3.12, python-telegram-bot, Gemini with Groq (Whisper, Qwen, GPT-OSS) as backup, FastAPI with Jinja2, SQLite with SQLAlchemy, local media storage, Pillow with pillow-heif, and qrcode. No TTS is used. Speech-to-text goes to Gemini, or to Whisper on Groq as backup.
 
 ## Run locally
 
-Use Python 3.12 and [uv](https://docs.astral.sh/uv/). The live intake flow needs Telegram and Gemini access.
+Use Python 3.12 and [uv](https://docs.astral.sh/uv/). The live intake flow needs Telegram and a Gemini or Groq key.
 
-1. Run `uv sync`. Create a local `.env` using the variable names in [.env.example](./.env.example). Set `TELEGRAM_BOT_TOKEN` from @BotFather and `GEMINI_API_KEY` for AI intake. Set `LABOUR_RATE_INR` and `OVERHEAD_INR` to the amounts agreed with the artisan. The supplied defaults are assumptions.
+1. Run `uv sync`. Create a local `.env` using the variable names in [.env.example](./.env.example). Set `TELEGRAM_BOT_TOKEN` from @BotFather and `GEMINI_API_KEY` and/or `GROQ_API_KEY` for AI intake. With both, each step that Gemini cannot answer goes to Groq, so your photos, voice note and transcript may be sent to both companies. Set `LABOUR_RATE_INR` and `OVERHEAD_INR` to the amounts agreed with the artisan. The supplied defaults are assumptions.
 2. Start the bot.
    ```
    uv run python -m shilpsaathi.channel.telegram_bot
@@ -91,7 +92,7 @@ Use Python 3.12 and [uv](https://docs.astral.sh/uv/). The live intake flow needs
 
 The default link works on the computer running the web server. To scan the QR from another device through a tunnel, point the tunnel at `http://127.0.0.1:8000`, set `PUBLIC_BASE_URL` to its public HTTPS address and restart both processes. Use test personas and remember that a published listing and its audit are public.
 
-For a gate demo without Gemini, leave `GEMINI_API_KEY` empty, send `/demo` and tap **Approve**. To check expiry, set `APPROVAL_TTL_MINUTES=1`, restart the bot, send `/demo` and wait over a minute before tapping.
+For a gate demo without Gemini, leave `GEMINI_API_KEY` and `GROQ_API_KEY` empty, send `/demo` and tap **Approve**. To check expiry, set `APPROVAL_TTL_MINUTES=1`, restart the bot, send `/demo` and wait over a minute before tapping.
 
 By default, originals are saved to `var/media/` and the gate database to `var/shilpsaathi.db`. Both paths are git-ignored. Run the offline tests with `.venv/bin/python -m pytest -q`.
 
@@ -119,7 +120,7 @@ Other limits:
 - A number the artisan stated may be assigned to the wrong price field (for example hours taken as material cost). The read-back shows every price input so the artisan can catch this.
 - Numbers spoken or written as words ("six hours") are not recognised, so the bot asks for them again.
 - Intake sessions are kept in memory. A restart forgets open questions and the notes needed for Edit.
-- The Gemini integration has only been tested offline against a fake client. It has never been run against the live API.
+- The live model calls have been tried on one test item only. Gemini often returned "high demand" errors, and Groq's Tamil transcript needed a typed correction.
 
 The planted-error eval (`uv run python -m shilpsaathi.guard.eval`) catches 13/13 planted errors and blocks 0/5 clean controls. All cases are synthetic and written by the authors, so this is not a measure of real-world accuracy.
 
