@@ -14,7 +14,7 @@
 
 An artisan sends photos and a voice note on a chat app. An agent builds a faithful listing under the maker's name, writes the story from the artisan's own words, and suggests a price band backed by cited comparables. A buyer posts a requirement; a matching agent shortlists artisans and drafts a proposal. The artisan approves, edits or declines with a tap. **Agents propose; a code-level approval gate decides what is ever committed.** **[Certain]** This is the stated boundary.
 
-*Built today:* intake through approval to a public listing page, with Gemini never run live and no verified comparables. The buyer requirement, matching and proposal steps are *(not built)*.
+*Built today:* intake through approval to a public listing page, with the live model calls tried on one test item only and no verified comparables. The buyer requirement, matching and proposal steps are *(not built)*.
 
 ## 2. Prototype Scope (what is real vs. simulated)
 
@@ -22,8 +22,8 @@ An artisan sends photos and a voice note on a chat app. An agent builds a faithf
 |---|---|
 | Artisan intake (photos + voice note, Tamil or English) | **Code complete**, tested offline with a fake model |
 | Hindi | Not built |
-| Gemini (vision, transcription, draft) | Implemented, **never run live** |
-| STT spike | Not done (cut) |
+| Gemini (vision, transcription, draft), with Groq as backup | Run live on one test item |
+| STT comparison | Not measured |
 | Faithfulness Guard with per-claim trace | **Real** |
 | Pricing band with cited comps | **Real logic, no data**: none verified yet (`data/comps.csv` header only), so cost floor only |
 | Approval Gate (state machine, audit log) | **Real** |
@@ -42,7 +42,7 @@ Cut on purpose: likes, comments, follows, feed ranking, multi-craft breadth beyo
 
 ## 3. System Context
 
-Target design. Built: Telegram (long polling), intake, Gemini adapter, guard, gate, SQLite, local media and the public listing pages. Not built: WhatsApp, TTS, a separate STT service, Matching and Negotiation, the buyer app, Postgres and object storage.
+Target design. Built: Telegram (long polling), intake, Gemini and Groq adapters, guard, gate, SQLite, local media and the public listing pages. Not built: WhatsApp, TTS, a dedicated STT stage (Whisper on Groq is only the backup), Matching and Negotiation, the buyer app, Postgres and object storage.
 
 ```mermaid
 flowchart LR
@@ -207,7 +207,7 @@ Postgres + pgvector for relational data and comp/craft-note retrieval. **[Likely
 ---
 
 ## 7. AI Stack
-*Status:* Gemini is the only model service in the code and has never been run live. No separate STT, no TTS. Image handling is orient, resize and re-encode.
+*Status:* Gemini answers first and Groq takes over a step it cannot answer (Whisper for speech, Qwen for photos, GPT-OSS for the draft). Run live on one test item. No TTS. Image handling is orient, resize and re-encode.
 
 
 | Need | Choice | Confidence |

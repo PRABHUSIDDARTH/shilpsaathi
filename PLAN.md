@@ -26,7 +26,7 @@
 | Web | FastAPI with Jinja2. The server renders `/p/{id}` and the audit-log view. `qrcode` generates the QR. |
 | Data | SQLite through SQLAlchemy 2, with `PRAGMA foreign_keys=ON`. SQL triggers enforce the gate invariants. Media is stored on local disk with a sha256 hash. |
 | LLM | **Gemini**, using a Google AI Studio free-tier key. It handles vision, fact extraction and the story, with JSON-schema-constrained output validated by Pydantic. |
-| Speech-to-text | **Spike cut.** The code sends the OGG voice note to Gemini audio, never yet run live. Whisper, WER scoring and `ffmpeg` conversion are not built. |
+| Speech-to-text | **Spike cut.** The OGG voice note goes to Gemini audio, with Whisper on Groq as backup. Tried live on one clip; WER scoring and `ffmpeg` conversion are not built. |
 | Images | Input: normal Telegram photos by default (compressed by Telegram). Images sent as files (JPEG, PNG, WebP or HEIC, up to 20 MB) are also accepted, and those originals are kept. Every stored file is kept unchanged. Pillow makes non-generative edits to copies only: auto-orient, crop and resize. Originals sent as files can carry EXIF data, including GPS location, so **never publish a stored file directly**: publish a re-encoded copy with metadata removed. HEIC needs an extra decoder (for example `pillow-heif`). |
 | Demo hosting | Runs locally. A `cloudflared` quick tunnel, which needs no account, gives a public link to `/p/{id}`. |
 
@@ -116,7 +116,7 @@ Choose the craft based on where the data is, not the other way round.
 ## 6. Accounts and keys (`.env` only, git-ignored)
 - **Telegram:** a bot token from @BotFather, plus the Telegram user IDs of the demo artisans.
 - **Google AI Studio:** a Gemini API key.
-- **Groq (optional):** not needed: the STT spike was cut.
+- **Groq:** an API key for the backup provider, used when Gemini is busy, rate-limited or slow.
 - **Check at sign-up:** current rate limits, data-use terms, and whether a card is required. Free tiers change. Free LLM tiers may use inputs for training, so **use test personas only, never real artisans' voices** (see the consent and DPDP note in Architecture.md).
 - **No account needed:** Wayback snapshots and the cloudflared quick tunnel.
 

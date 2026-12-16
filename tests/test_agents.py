@@ -62,7 +62,7 @@ def test_draft_is_validated_and_the_story_is_built_by_code():
     assert build_story(draft.claims) == (
         "I weave palm leaf baskets. This basket is 30 cm wide. It has a natural brown colour."
     )
-    assert fake.calls[0]["model"] == DEFAULT_MODEL == "gemini-2.5-flash"
+    assert fake.calls[0]["model"] == DEFAULT_MODEL == "gemini-3.5-flash-lite"
 
 
 def test_a_clean_draft_passes_the_guard():

@@ -14,7 +14,8 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from shilpsaathi.gate.content import Claim
 from shilpsaathi.guard import sentence_count
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+TIMEOUT_MS = 30_000  # a slow answer must not leave the artisan waiting for minutes
 _TERMINAL = (".", "!", "?", "।")
 
 
@@ -118,7 +119,9 @@ class GeminiModel:
     def __init__(self, api_key: str, model: str = DEFAULT_MODEL, client=None):
         self._key = api_key
         self._model = model
-        self._client = client if client is not None else genai.Client(api_key=api_key)
+        self._client = client if client is not None else genai.Client(
+            api_key=api_key, http_options=types.HttpOptions(timeout=TIMEOUT_MS)
+        )
 
     def __repr__(self) -> str:
         return f"GeminiModel(model={self._model!r})"

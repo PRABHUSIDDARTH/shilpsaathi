@@ -31,7 +31,7 @@ from telegram.ext import (
 )
 from telegram.request import BaseRequest
 
-from shilpsaathi.agents import GeminiModel
+from shilpsaathi.agents.providers import build_model
 from shilpsaathi.config import Config, ConfigError, load_config
 from shilpsaathi.gate.content import ListingContent
 from shilpsaathi.gate.db import open_database
@@ -347,20 +347,21 @@ def main() -> None:
         media_dir=PROJECT_ROOT / config.media_dir,
         db_path=PROJECT_ROOT / config.db_path,
     )
-    configure_logging(config.telegram_bot_token, secrets=(config.gemini_api_key,))
+    configure_logging(config.telegram_bot_token, secrets=(config.gemini_api_key, config.groq_api_key))
     if not config.artisan_ids:
         log.warning("ARTISAN_TELEGRAM_IDS is empty: nothing will be stored")
     gate = Gate(open_database(config.db_path), ttl_seconds=config.approval_ttl_minutes * 60)
     intake = None
-    if config.gemini_api_key:
+    model = build_model(config)
+    if model is not None:
         intake = Intake(
-            GeminiModel(config.gemini_api_key, config.gemini_model),
+            model,
             PROJECT_ROOT / config.comps_path,
             config.labour_rate_inr,
             config.overhead_inr,
         )
     else:
-        log.warning("GEMINI_API_KEY is empty: %s", AI_OFF)
+        log.warning("GEMINI_API_KEY and GROQ_API_KEY are empty: %s", AI_OFF)
     run(build_application(config, gate=gate, intake=intake))
 
 

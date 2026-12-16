@@ -99,7 +99,7 @@ def test_ai_settings_default_to_off_and_documented_assumptions():
     config = load_config({"TELEGRAM_BOT_TOKEN": TOKEN})
 
     assert config.gemini_api_key == ""
-    assert config.gemini_model == "gemini-2.5-flash"
+    assert config.gemini_model == "gemini-3.5-flash-lite"
     assert config.comps_path == Path("data/comps.csv")
     assert (config.labour_rate_inr, config.overhead_inr) == (60, 0)
 
