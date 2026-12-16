@@ -4,7 +4,7 @@
 
 A prototype AI agent meant to help artisans and weavers sell directly to buyers who value their craft. Built for the Tech4Bharat GAVS Hackathon, **Problem 7.1** (Agentic AI). Prototype round.
 
-**Team:** [team name] | [member names]
+**Team:** glyphic | Prabhu Siddarth
 **Status:** Prototype. See "What is real vs. simulated" below.
 
 ---
@@ -162,4 +162,4 @@ Context sources. Figures are as reported by these sources and have not been inde
 
 ## License
 
-[Add a license, e.g. MIT, or state "All rights reserved" for the prototype.]
+Copyright 2026 Prabhu Siddarth. Licensed under the [Apache License 2.0](./LICENSE).
