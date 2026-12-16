@@ -13,6 +13,7 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from qrcode.image.svg import SvgPathFillImage
 
@@ -23,6 +24,7 @@ from shilpsaathi.web.photos import public_jpeg
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATES = Jinja2Templates(directory=Path(__file__).with_name("templates"))
+STATIC = Path(__file__).with_name("static")
 # SQLite cannot hold a larger ID.
 MAX_ID = 2**63 - 1
 
@@ -45,8 +47,10 @@ def create_app(
     *,
     media_dir: Path = DEFAULT_MEDIA_DIR,
     public_base_url: str = Config.public_base_url,
+    demo: bool = False,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     def published(listing_id: int):
         content = gate.published_content(listing_id)
@@ -63,7 +67,8 @@ def create_app(
         return TEMPLATES.TemplateResponse(
             request,
             "listing.html",
-            {"listing": content, "path": path, "qr": base64.b64encode(qr.to_string()).decode("ascii")},
+            {"listing": content, "path": path, "demo": demo,
+             "qr": base64.b64encode(qr.to_string()).decode("ascii")},
         )
 
     @app.get("/p/{listing_id}/photo/{n}")

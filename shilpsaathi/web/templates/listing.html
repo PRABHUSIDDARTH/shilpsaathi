@@ -4,19 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ listing.maker_name }} · {{ listing.title }}</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; line-height: 1.5; }
-    .story { white-space: pre-wrap; }
-    .notice { border: 1px solid; padding: .5rem .75rem; font-size: .9rem; }
-    h1, h2, p { overflow-wrap: anywhere; }
-    img { display: block; max-width: 100%; height: auto; margin-block: .75rem; }
-    .photos img { width: 100%; }
-  </style>
+  <link rel="stylesheet" href="/static/site.css">
 </head>
 <body>
-  <main>
-    <h1>{{ listing.maker_name }}</h1>
-    <h2>{{ listing.title }}</h2>
+  <header class="site-header">
+    <div class="shell header-inner">
+      {% if demo %}<a class="brand" href="/">Shilp<span>Saathi</span></a>
+      {% else %}<span class="brand">Shilp<span>Saathi</span></span>{% endif %}
+      <span class="header-note">Maker-approved listing</span>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="page-heading">
+      <h1>{{ listing.maker_name }}</h1>
+      <h2>{{ listing.title }}</h2>
+    </div>
+    <div class="demo-grid">
+    {% if listing.photos %}
+      <section class="panel card photos" aria-label="{{ 'Sample illustration' if demo else 'Photos' }}">
+        {% if demo %}<p class="eyebrow">Sample illustration</p>{% endif %}
+        {% for digest in listing.photos %}
+          <img src="{{ path }}/photo/{{ loop.index }}" alt="{{ listing.title }}, {{ 'sample illustration' if demo else 'photo' }} {{ loop.index }}" loading="lazy">
+        {% endfor %}
+      </section>
+    {% endif %}
+    <section class="panel card" aria-label="Listing details">
     <p class="story">{{ listing.story }}</p>
     {% if listing.price_confidence == "low" %}
       <p>₹{{ listing.price_low_inr }} (cost floor, low confidence: not enough verified comparables)</p>
@@ -25,10 +37,12 @@
     {% else %}
       <p>Price: ₹{{ listing.price_low_inr }} to ₹{{ listing.price_high_inr }}</p>
     {% endif %}
-    {% if listing.price_confidence == "demo" %}
-      <p class="notice">Demo data: this is not a real listing, maker or price.</p>
+    {% if demo %}
+      <p class="small">Demo listing · Fictional maker, sample costs and generated illustration</p>
+    {% elif listing.price_confidence == "demo" %}
+      <p class="small">Demo data: this is not a real listing, maker or price.</p>
     {% else %}
-      <p class="notice">Prototype: test persona</p>
+      <p class="small">Prototype: test persona</p>
     {% endif %}
     {% if listing.comps %}
       <h2>Cited comparables</h2>
@@ -47,7 +61,7 @@
       </ul>
     {% endif %}
     {% if listing.claims %}
-      <h2>Why this listing is trustworthy</h2>
+      <h2>{{ "Claim evidence" if demo else "Why this listing is trustworthy" }}</h2>
       <dl>
         {% for claim in listing.claims %}
           <dt>{{ claim.text }}</dt>
@@ -55,16 +69,12 @@
         {% endfor %}
       </dl>
     {% endif %}
-    {% if listing.photos %}
-      <section class="photos">
-        <h2>Photos</h2>
-        {% for digest in listing.photos %}
-          <img src="{{ path }}/photo/{{ loop.index }}" alt="{{ listing.title }}, photo {{ loop.index }}" loading="lazy">
-        {% endfor %}
-      </section>
-    {% endif %}
-    <img src="data:image/svg+xml;base64,{{ qr }}" width="160" height="160" alt="QR code for this listing">
-    <p><a href="{{ path }}/audit">View approval audit</a></p>
+    <div class="share">
+      <img src="data:image/svg+xml;base64,{{ qr }}" width="132" height="132" alt="QR code for this listing">
+      <div><p>Scan to open this listing.</p><a href="{{ path }}/audit">View approval audit</a></div>
+    </div>
+    </section>
+    </div>
   </main>
 </body>
 </html>

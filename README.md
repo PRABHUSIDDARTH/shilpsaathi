@@ -64,6 +64,7 @@ Full design, data model, flows and evaluation plan: [ARCHITECTURE.md](./Architec
 | Negotiation | Not built |
 | Artisans | Test personas only |
 | `/demo` listing and prices | Simulated |
+| Offline browser demo | Synthetic audio, prepared transcript and generated image. Runs the real evidence check, cost floor, approval gate, buyer page and audit. |
 | Open-network listing, UPI payments, logistics | Not built (roadmap) |
 
 ## Tech stack
@@ -124,7 +125,16 @@ The planted-error eval (`uv run python -m shilpsaathi.guard.eval`) catches 13/13
 
 ## Demo
 
-[Link to demo video or live demo, if any]
+Run the browser demo from the repository root. It needs no Telegram login, Gemini key or internet connection after dependencies are installed.
+
+```bash
+uv sync
+uv run python -m shilpsaathi.web.demo
+```
+
+Open [the local demo](http://127.0.0.1:8000) and choose the palm-leaf basket, handloom cotton saree or terracotta planter. Play the fictional maker's voice note, generate the sample draft and inspect the claim evidence. On the basket, **Edit to 7 hours** updates the cost floor from ₹480 to ₹540 and creates a fresh version for approval. **Reject** keeps the draft private. **Approve & publish** opens access to the buyer page, QR code and approval audit.
+
+The browser demo uses prepared model output and sample costs. Its database and media live in `var/demo/`, separate from the Telegram prototype. If port 8000 is busy, pass `--port 8001` and open that port instead. If serving the demo through an external URL, pass that URL with `--public-base-url` so the QR code uses it.
 
 ## Assumptions we still need to validate
 

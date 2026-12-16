@@ -28,6 +28,7 @@ An artisan sends photos and a voice note on a chat app. An agent builds a faithf
 | Pricing band with cited comps | **Real logic, no data**: none verified yet (`data/comps.csv` header only), so cost floor only |
 | Approval Gate (state machine, audit log) | **Real** |
 | Story page + QR with maker name | **Real** |
+| Offline browser demo | **Simulated inputs**: synthetic audio, prepared transcript and generated image. The evidence check, cost floor, approval gate, buyer page and audit are real code |
 | Voice clip on the page | Not built |
 | TTS / voice read-back | Not built (text read-back only) |
 | Buyer feed + "Post a requirement" form | Not built (roadmap) |

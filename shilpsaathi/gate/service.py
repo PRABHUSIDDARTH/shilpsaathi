@@ -72,6 +72,7 @@ class TapResult:
     listing_id: int | None = None
     version_id: int | None = None
     approval_id: int | None = None
+    previous_title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -314,7 +315,8 @@ class Gate:
             )
         self._audit(db, user_id, Outcome.EDIT_REQUESTED, version.id)
         return TapResult(
-            Outcome.EDIT_REQUESTED, listing_id=version.listing_id, version_id=version.id
+            Outcome.EDIT_REQUESTED, listing_id=version.listing_id, version_id=version.id,
+            previous_title=ListingContent.from_canonical(version.content).title,
         )
 
     # Publishing

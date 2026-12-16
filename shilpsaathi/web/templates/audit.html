@@ -4,16 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Listing approval audit</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; line-height: 1.5; }
-    li { margin-block: .5rem; }
-    code { overflow-wrap: anywhere; }
-  </style>
+  <link rel="stylesheet" href="/static/site.css">
 </head>
 <body>
-  <main>
-    <p><a href="{{ path }}">Back to listing</a></p>
-    <h1>Listing approval audit</h1>
+  <header class="site-header">
+    <div class="shell header-inner"><span class="brand">Shilp<span>Saathi</span></span><a href="{{ path }}">Back to listing</a></div>
+  </header>
+  <main class="shell">
+    <div class="page-heading"><h1>Listing approval audit</h1></div>
+    <section class="panel card">
     <h2>Versions</h2>
     <ul>
       {% for version in versions %}
@@ -30,12 +29,15 @@
         </li>
       {% endfor %}
     </ul>
+    </section>
+    <section class="panel card">
     <h2>Events</h2>
     <ol>
       {% for version, action, actor, at in events %}
         <li><time>{{ at }}</time> · Version {{ version }} · {{ actor }} · {{ action }}</li>
       {% endfor %}
     </ol>
+    </section>
   </main>
 </body>
 </html>
