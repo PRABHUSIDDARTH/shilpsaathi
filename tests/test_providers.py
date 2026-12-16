@@ -155,3 +155,42 @@ def test_the_keys_that_are_set_choose_the_model(env, expected):
 
     assert type(build_model(config)) is expected
     assert KEY not in repr(config)
+
+
+class Busy:
+    """A google-genai client that is always overloaded, counting what was asked."""
+
+    def __init__(self):
+        self.calls = 0
+        self.models = self
+
+    def generate_content(self, **request):
+        self.calls += 1
+        raise RuntimeError("503 UNAVAILABLE")
+
+
+@pytest.mark.parametrize("has_backup,step,tries", [
+    (True, lambda m: m.observe([]), 1),
+    (True, lambda m: m.draft("t", []), 1),
+    (True, lambda m: m.transcribe(b"", "audio/ogg"), 2),  # the backup hears Tamil far worse
+    (False, lambda m: m.observe([]), 2),
+    (False, lambda m: m.draft("t", []), 2),
+])
+def test_gemini_does_not_retry_a_step_the_backup_does_nearly_as_well(has_backup, step, tries):
+    busy = Busy()
+
+    with pytest.raises(ModelError):
+        step(GeminiModel("AIza-FAKE", client=busy, has_backup=has_backup))
+
+    assert busy.calls == tries
+
+
+def test_gemini_gives_up_sooner_when_there_is_a_backup(monkeypatch):
+    made = {}
+    monkeypatch.setattr(agents.genai, "Client", lambda **kwargs: made.update(kwargs))
+    config = load_config({"TELEGRAM_BOT_TOKEN": "1:FAKE", "GEMINI_API_KEY": "AIza-FAKE",
+                          "GROQ_API_KEY": KEY})
+
+    build_model(config)
+
+    assert made["http_options"].timeout == 15_000

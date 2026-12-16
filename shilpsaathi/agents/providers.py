@@ -127,10 +127,11 @@ class FallbackModel:
 
 def build_model(config) -> Model | None:
     """Gemini with Groq behind it, or whichever one has a key, or none."""
+    groq = GroqModel(config.groq_api_key) if config.groq_api_key else None
     gemini = None
     if config.gemini_api_key:
-        gemini = GeminiModel(config.gemini_api_key, config.gemini_model)
-    groq = GroqModel(config.groq_api_key) if config.groq_api_key else None
+        gemini = GeminiModel(config.gemini_api_key, config.gemini_model,
+                             has_backup=groq is not None)
     if gemini and groq:
         return FallbackModel(gemini, groq)
     return gemini or groq
