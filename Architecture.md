@@ -23,7 +23,7 @@ An artisan sends photos and a voice note on a chat app. An agent builds a faithf
 | Artisan intake (photos + voice note, Tamil or English) | **Code complete**, tested offline with a fake model |
 | Hindi | Not built |
 | Gemini (vision, transcription, draft), with Groq as backup | Run live on one test item |
-| STT spike | Not done (cut) |
+| STT comparison | Not measured |
 | Faithfulness Guard with per-claim trace | **Real** |
 | Pricing band with cited comps | **Real logic, no data**: none verified yet (`data/comps.csv` header only), so cost floor only |
 | Approval Gate (state machine, audit log) | **Real** |
@@ -42,7 +42,7 @@ Cut on purpose: likes, comments, follows, feed ranking, multi-craft breadth beyo
 
 ## 3. System Context
 
-Target design. Built: Telegram (long polling), intake, Gemini and Groq adapters, guard, gate, SQLite, local media and the public listing pages. Not built: WhatsApp, TTS, a separate STT service, Matching and Negotiation, the buyer app, Postgres and object storage.
+Target design. Built: Telegram (long polling), intake, Gemini and Groq adapters, guard, gate, SQLite, local media and the public listing pages. Not built: WhatsApp, TTS, a dedicated STT stage (Whisper on Groq is only the backup), Matching and Negotiation, the buyer app, Postgres and object storage.
 
 ```mermaid
 flowchart LR
